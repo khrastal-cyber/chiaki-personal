@@ -1,4 +1,4 @@
-name: Chiaki Personal v0.0.73 Public Migration
+name: Chiaki Personal v0.0.74 Extreme R2
 on:
   workflow_dispatch:
 permissions:
@@ -4234,7 +4234,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'chiaki-personal-0.0.73.0-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}'
+          $tag = 'chiaki-personal-0.0.74.0-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}'
           $stage = Join-Path $env:RUNNER_TEMP 'chiaki-review-package'
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           $allowed = @('.msix','.appx','.appxbundle','.msixbundle','.cer','.ps1','.psd1','.txt')
