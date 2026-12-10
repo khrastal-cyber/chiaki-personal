@@ -8,12 +8,12 @@ An unofficial Xbox UWP port of Chiaki-ng for PlayStation Remote Play. Not affili
 
 ## Build
 
-Once publication is approved, use the manual workflow **Chiaki Personal v0.0.73 Public Migration** on main in the designated repository. It builds on Windows 2022 and creates a draft prerelease for review rather than publishing binaries or diagnostics. No secrets are needed. The private repository is not accessed.
+Use the manual workflow **Chiaki Personal v0.0.73 Public Migration** on main in the designated repository. It builds on Windows 2022 and creates a draft prerelease for review rather than publishing binaries or diagnostics. No secrets are needed. The private repository is not accessed.
 
 The workflow includes the exact source-generation payloads. The decoded versions in source/ are provided for inspection; the workflow remains the canonical build entry. The pinned upstream and submodules are downloaded by the workflow, then patched and compiled with the existing commands. The 0046 frozen workflow is provided as a non-executable reference and its checksum verified at build time.
 
 ## Before release
 
-Review third-party licenses and artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate Xbox in-place upgrade and latency against 0072. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
+Review third-party licenses and any remaining artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate Xbox in-place upgrade and latency against 0072. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
 
 This project is intended to be distributed under AGPL-3.0-only for the port's covered code; independent third-party components retain their respective terms.

@@ -7,6 +7,6 @@ This unofficial Xbox UWP port builds on Chiaki and Chiaki-ng (Street Pea and ups
 - FFmpeg: https://ffmpeg.org — actual vcpkg build copyright and configuration must be reviewed; existing build copies the FFmpeg copyright file where available.
 - Other libraries built by vcpkg or upstream submodules (including OpenSSL, Opus, libevent, curl, json-c, nanopb and protobuf): retain and collect exact-version license notices and corresponding source as applicable before public binary distribution.
 - Microsoft VCLibs/.NET framework packages: retain unmodified official redistributables; verify exact SDK files against the applicable Visual Studio 2022 redistributable list and applicable Visual Studio license.
-- Branding assets: kept byte-for-byte for compatibility. No trademark ownership or artwork distribution rights are asserted. Confirm original asset source and distribution rights before granting public access. Sony, PlayStation and Xbox marks belong to their respective owners.
+- Branding assets: kept byte-for-byte for compatibility. No trademark ownership or artwork distribution rights are asserted. The repository owner confirmed permission to publicly distribute the existing PS5 Pro promotional image; this is not a claim of trademark ownership or a sublicense of third-party artwork. Other branding is not licensed under AGPL merely by inclusion. Sony, PlayStation and Xbox marks belong to their respective owners.
 
 This file is an inventory for review, not a completed license clearance.
