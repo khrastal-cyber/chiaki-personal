@@ -14,4 +14,4 @@ logs/
 *.appxsym
 *.cer
 build-uwp/
-upstream/
+/upstream/
