@@ -3209,6 +3209,7 @@ jobs:
       - name: Prepare native UWP application
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path 'smoke' | Out-Null
           $data = @'
           c291cmNlcyA9IHsnQXBwLmNzJzogJ3VzaW5nIFN5c3RlbS5SdW50aW1lLkludGVyb3BTZXJ2aWNlcztcbnVzaW5nIFN5c3RlbS5U
           aHJlYWRpbmcuVGFza3M7XG51c2luZyBTeXN0ZW07XG51c2luZyBXaW5kb3dzLkFwcGxpY2F0aW9uTW9kZWwuQWN0aXZhdGlvbjtc
