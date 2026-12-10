@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.pfx
+*.p12
+*.pem
+*.key
+.env
+.env.*
+output/
+logs/
+*.binlog
+*.msix
+*.appx
+*.appxsym
+*.cer
+build-uwp/
+upstream/

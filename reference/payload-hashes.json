@@ -1,0 +1,56 @@
+[
+  {
+    "file": "msvc-vla.patch",
+    "before_sha256": "c348c669154e6e0430c693b6c7699e6a24e152d12e1a43db60768b0bef297786",
+    "after_sha256": "c348c669154e6e0430c693b6c7699e6a24e152d12e1a43db60768b0bef297786",
+    "version_only": false
+  },
+  {
+    "file": "registration.py",
+    "before_sha256": "c180c7af7b874afc43b17adc77749fb623865673dcc433c667c2abd96cb9d9cb",
+    "after_sha256": "c180c7af7b874afc43b17adc77749fb623865673dcc433c667c2abd96cb9d9cb",
+    "version_only": false
+  },
+  {
+    "file": "stream.py",
+    "before_sha256": "a2922c22c9c111acb980b8b07f0cd85cca7e03525fe56870fea810ace11b9409",
+    "after_sha256": "a2922c22c9c111acb980b8b07f0cd85cca7e03525fe56870fea810ace11b9409",
+    "version_only": false
+  },
+  {
+    "file": "gpu.py",
+    "before_sha256": "87867995521c3aacc7d70defe5e7668b38e13fc45aa3061ce943fbdd8f4ed3b3",
+    "after_sha256": "87867995521c3aacc7d70defe5e7668b38e13fc45aa3061ce943fbdd8f4ed3b3",
+    "version_only": false
+  },
+  {
+    "file": "uwp-app.py",
+    "before_sha256": "ea11b66a28fe510fbea84f5feef03163b366d4bbce37f3525d956e4c62dffeac",
+    "after_sha256": "ea11b66a28fe510fbea84f5feef03163b366d4bbce37f3525d956e4c62dffeac",
+    "version_only": false
+  },
+  {
+    "file": "pairing.py",
+    "before_sha256": "832f65ef67f8fa0ee90dd41f00f14629d0cca5793202f657ba9e27233c6a6729",
+    "after_sha256": "832f65ef67f8fa0ee90dd41f00f14629d0cca5793202f657ba9e27233c6a6729",
+    "version_only": false
+  },
+  {
+    "file": "stream-interface.py",
+    "before_sha256": "b87bcda413ae40d5a9f203d482cf2ef2e57daf0d869a3844dea9abf158d38934",
+    "after_sha256": "4621475b88c1d047b3b435fd4cce977d412527d54b13b5053a8f5f518bd062bb",
+    "version_only": true
+  },
+  {
+    "file": "stage-dlls.py",
+    "before_sha256": "dcc9f9feb92be739d4a315783853618625cbadb79f0206df8989c9128580be38",
+    "after_sha256": "dcc9f9feb92be739d4a315783853618625cbadb79f0206df8989c9128580be38",
+    "version_only": false
+  },
+  {
+    "file": "verify-package.py",
+    "before_sha256": "769a74b64ccd999fae5d7846cbe08459ad4eb088919c9831e8d74db8b3ef7835",
+    "after_sha256": "b7c962f7f710f6a2dce7d65639bfeb1a30081a9219732a84ff0bbe1ae8800b45",
+    "version_only": true
+  }
+]
