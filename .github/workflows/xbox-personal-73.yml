@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   probe:
-    if: ${{ github.repository == 'khrastal-cyber/chiaki-personal' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.repository == 'khrastal-cyber/chiaki-personal' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/audio/0074-extreme-r2') }}
     permissions:
       contents: write
     runs-on: windows-2022
