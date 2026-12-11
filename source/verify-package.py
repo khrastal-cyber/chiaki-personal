@@ -23,7 +23,7 @@ with zipfile.ZipFile(package) as z:
     data = z.read('AppxManifest.xml')
     manifest = ET.fromstring(data)
     identity = manifest.find(ns + 'Identity')
-    assert identity.get('Version') == '0.0.74.0'
+    assert identity.get('Version') == '0.0.76.0'
     assert identity.get('Name') == 'ChiakiXbox.AudioLab55'
     assert identity.get('Publisher') == 'CN=ChiakiXboxDev'
     assert identity.get('ProcessorArchitecture', '').lower() == 'x64'
