@@ -23,10 +23,12 @@ with zipfile.ZipFile(package) as z:
     data = z.read('AppxManifest.xml')
     manifest = ET.fromstring(data)
     identity = manifest.find(ns + 'Identity')
-    assert identity.get('Version') == '0.0.76.0'
-    assert identity.get('Name') == 'ChiakiXbox.AudioLab55'
+    assert identity.get('Version') == '0.0.77.0'
+    assert identity.get('Name') == 'ChiakiXbox.VideoLab77'
     assert identity.get('Publisher') == 'CN=ChiakiXboxDev'
     assert identity.get('ProcessorArchitecture', '').lower() == 'x64'
+    phone=manifest.find('{http://schemas.microsoft.com/appx/2014/phone/manifest}PhoneIdentity')
+    assert phone is not None and phone.get('PhoneProductId','').lower()=='82697671-5ce4-4ba0-9885-03861382ab22'
     deps = manifest.find(ns + 'Dependencies')
     names = {x.get('Name') for x in deps if x.tag == ns + 'PackageDependency'}
     assert 'Microsoft.VCLibs.140.00' in names, 'Retail VC framework dependency missing'
@@ -51,13 +53,13 @@ with zipfile.ZipFile(package) as z:
 print('SUCCESS: Packaged artwork matches frozen SHA-256 hashes.')
 
 uap='{http://schemas.microsoft.com/appx/manifest/uap/windows10}'
-assert manifest.find(ns+'Properties/'+ns+'DisplayName').text=='Chiaki Personal'
+assert manifest.find(ns+'Properties/'+ns+'DisplayName').text=='Chiaki Video Lab'
 visual=manifest.find(ns+'Applications/'+ns+'Application/'+uap+'VisualElements')
-assert visual.get('DisplayName')=='Chiaki Personal'
+assert visual.get('DisplayName')=='Chiaki Video Lab'
 assert visual.find(uap+'DefaultTile').get('Square71x71Logo').endswith('Square71x71Logo.png')
 assert visual.find(uap+'DefaultTile').get('Square310x310Logo').endswith('Square310x310Logo.png')
 # Verify every staged resource made it into the single MSIX, including qualified variants.
 with zipfile.ZipFile(package) as z, zipfile.ZipFile('personal69-resources/branding/personal-0071/assets.zip') as artwork:
     for name in artwork.namelist():
         assert z.read('Assets/'+name)==artwork.read(name), 'MSIX icon mismatch: '+name
-print('SUCCESS: Chiaki Personal manifest and all icon bytes verified.')
+print('SUCCESS: Chiaki Video Lab manifest and all icon bytes verified.')

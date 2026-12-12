@@ -40,8 +40,15 @@ for m in re.finditer(r"(?m)^          \$data = @'\n([\s\S]+?)^          '@\n", s
         ast.parse(data.decode("utf-8"), filename=p.name)
     print("Verified:", p.name)
 assert seen == expected.keys(), "Incorrect build payload set"
-assert 'Version="0.0.76.0"' in (root / "source/stream-interface.py").read_text()
-assert "identity.get('Version') == '0.0.76.0'" in (root / "source/verify-package.py").read_text()
-assert "run-name: Chiaki Personal v0.0.76 Refined Smooth Splice" in s
-assert "chiaki-personal-0.0.76.0-run-" in s
-print("All 9 actual build payloads and 0076 version checks passed.")
+assert 'Version="0.0.77.0"' in (root / "source/stream-interface.py").read_text()
+assert "identity.get('Version') == '0.0.77.0'" in (root / "source/verify-package.py").read_text()
+assert "run-name: Chiaki Video Lab v0.0.77 Latency Lab" in s
+assert "chiaki-video-lab-0.0.77.0-run-" in s
+for file in ('stream-interface.py','verify-package.py'):
+    txt=(root/'source'/file).read_text(encoding='utf-8')
+    for token in ('ChiakiXbox.VideoLab77','Chiaki Video Lab','82697671-5ce4-4ba0-9885-03861382ab22'):
+        assert token in txt, (file,token)
+    assert 'ChiakiXbox.AudioLab55' not in txt
+assert "github.ref == 'refs/heads/video/0077-latency-lab'" in s
+assert '--draft --prerelease' in s
+print("All 9 actual build payloads and 0077 version and identity checks passed.")
