@@ -40,15 +40,37 @@ for m in re.finditer(r"(?m)^          \$data = @'\n([\s\S]+?)^          '@\n", s
         ast.parse(data.decode("utf-8"), filename=p.name)
     print("Verified:", p.name)
 assert seen == expected.keys(), "Incorrect build payload set"
-assert 'Version="0.0.77.0"' in (root / "source/stream-interface.py").read_text()
-assert "identity.get('Version') == '0.0.77.0'" in (root / "source/verify-package.py").read_text()
-assert "run-name: Chiaki Video Lab v0.0.77 Latency Lab" in s
-assert "chiaki-video-lab-0.0.77.0-run-" in s
+assert 'Version="1.0.0.3"' in (root / "source/stream-interface.py").read_text()
+assert "identity.get('Version') == '1.0.0.3'" in (root / "source/verify-package.py").read_text()
+assert "run-name: Chiaki Personal 1.0 - Xbox" in s
+assert "chiaki-personal-1.0.0.3-run-" in s
 for file in ('stream-interface.py','verify-package.py'):
     txt=(root/'source'/file).read_text(encoding='utf-8')
-    for token in ('ChiakiXbox.VideoLab77','Chiaki Video Lab','82697671-5ce4-4ba0-9885-03861382ab22'):
+    for token in ('ChiakiXbox.Personal100','Chiaki Personal','c7d14420-ed7d-45c5-b61d-af08d1a7ce14'):
         assert token in txt, (file,token)
     assert 'ChiakiXbox.AudioLab55' not in txt
-assert "github.ref == 'refs/heads/video/0077-latency-lab'" in s
+assert "github.ref == 'refs/heads/video/personal-1.0-r3'" in s
 assert '--draft --prerelease' in s
-print("All 9 actual build payloads and 0077 version and identity checks passed.")
+print("All 9 actual build payloads and Personal 1.0 version and identity checks passed.")
+
+import hashlib
+assert s.index('python source/v20/apply.py') < s.index('Prepare native stream reception bridge') < s.index('python source/v20/verify.py') < s.index('Configure upstream protocol library')
+for name, expected in {'apply.py': 'a3c75cec8f0815450afbda5da400dda415332dfff8790af9be03023adef14d9b', 'ecdh.c': '5f9ab300de965ae62ad2b27f18913b49d45ebfbeabb48874d175e793c88433fc', 'ecdh.h': 'de75196588077061d32e045e037fa0cbe032ec032e8dbda4aca8bc476358f854', 'gkcrypt.c': '09b97acd652bdaae789487775d9082c0689b3715e07845ee645ccc34bab45727', 'gkcrypt.h': '59cb3533b0519cf678338b8280c221690845b5dad83720eb072a070f623d0dfe', 'transport.patch': '1b5f43ba791d9f22c81703d4e71b572da53544a734c44a7ab2aec4706777167d', 'verify.py': 'ece771acb4144f0d5114d1f3990a17ee555c0c52d4980b989c4ca413ebf60855'}.items():
+    actual=(root / "source" / "v20" / name).read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(actual).hexdigest()==expected, name
+    print('Verified V20:', name)
+
+import struct
+image=(root/"branding/personal-scene.png").read_bytes()
+assert image.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack(">II",image[16:24])==(3840,2160)
+for path in ("stream-interface.py","verify-package.py"):
+    assert hashlib.sha256(image).hexdigest() in (root/"source"/path).read_text(encoding="utf-8")
+ui=ast.literal_eval(ast.parse((root/"source/stream-interface.py").read_text(encoding="utf-8")).body[0].value)
+assert "ms-appx:///personal-scene.png" in ui and "DecodePixelWidth=3840" in ui
+assert "Version 1.0" in ui and "Chiaki Personal" in ui and "KHRASTAL EDITION" not in ui
+assert "hostMenuOpen" not in ui and "ResizeSettingsBody" not in ui
+print("PASS Personal 1.0 artwork 3840x2160, name and layout checks")
+
+assert hashlib.sha256((root/'source/gpu.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest()=='149ad01e65c9896a5918b0849b10e69ec9f60f75b1e0fd3ca3ca7d73eadea30a'
+assert 'chiaki79_' not in ui and 'hud-visible-v1' in ui
+print('PASS unchanged 0078 GPU and audio source')

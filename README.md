@@ -1,44 +1,28 @@
-# Chiaki Video Lab 0077 — Xbox UWP
+# Chiaki Personal 1.0 · Xbox UWP
 
-An unofficial Xbox UWP port of Chiaki-ng for PlayStation Remote Play. Not affiliated with or endorsed by Sony or Microsoft.
+独立安装包 ChiakiXbox.Personal100，版本 1.0.0.3。首次启动请在 General 重新配对，按需重新填写 Home Assistant 设置。原测试版可以保留。
 
-## Version
+## 在 Mac 上启动 Windows 构建
 
-Version 0.0.77.0 uses a separate x64 package identity ChiakiXbox.VideoLab77, publisher CN=ChiakiXboxDev. Install alongside Personal and 0046. Registration and settings have separate storage. Pair the console again and set your own preferences. Never put personal data or webhook URLs in this repository.
+解压至下载目录，确保 Git 和 GitHub CLI 已安装，gh auth status 显示的账号有仓库写入和 Actions 权限。执行
 
-Based on audio/0076-refined-smooth-splice at 2ce857a1cdb7543438a69d5047c4857ea14c1416. Audio, input, shaders, artwork, registration and protocol negotiation are retained. All new experiments start off. Changes take effect on reconnect.
+```bash
+bash ~/Downloads/Chiaki-Personal-1.0-R3/build-personal.sh --build
+```
 
-| Advanced option | Behavior |
-| --- | --- |
-| Video Fast Path | Event-driven compressed packet ownership transfer to FFmpeg. Six bounded video slots with heap fallback. Original resync and three warmup frames retained. |
-| Immediate L2+ | Select Immediate L2 and FSR or active CAS. A busy latency slot can overlap with offscreen processing. An available newer decoded frame can replace the old one before final output. Other paths retain their existing pacing. |
-| Network Fast Path | On PS5 stream v12, use one persistent receive event and reuse a completed packet and queue entry. A setup failure falls back to ordinary waits. Audio and video share the socket. |
-| Video Reorder Budget | Start with 16 ms. Compare 4 or 2 ms only on a clean LAN. A shorter timeout can increase loss, FEC work and recovery. |
+核对仓库 khrastal-cyber/chiaki-personal 和可见性。输入 1.0 会将源码推送至新分支 video/personal-1.0-r3 并请求 GitHub Actions 构建。公开仓库的源码会公开。脚本从 video/0077-latency-lab 的 7f055013788fd2ce15ed8e6c32458fe07e196642 开始，基线变化或目标分支已存在时停止。不会覆盖旧分支。
 
-Enable DXGI presentation diagnostics and visit the last detailed HUD page. Times are local P95/P99 upper bounds in 0.25 ms bins. The last bin is saturated. First-unit timing starts after packet parsing. FEC and gap times overlap assembly. Client timing starts at compressed frame enqueue. Only matching refresh counters with plausible QPC timestamps are used. First observation includes polling delay. No result measures controller-to-photon latency. HDMI 120 Hz is queried only. Test on Xbox before publishing.
+[查看构建](https://github.com/khrastal-cyber/chiaki-personal/actions/workflows/xbox-personal-73.yml) 。分支已创建但触发失败时，在 Run workflow 选择 video/personal-1.0-r3。成功后从 [Releases 草稿](https://github.com/khrastal-cyber/chiaki-personal/releases) 下载并按原 Xbox 开发者模式流程部署。构建依赖工作流下载的上游代码和 Windows 工具链。
 
-For A/B use the same resolution, quality, L2, scene, original Extreme and network. Compare baseline, each experiment alone, then the combination. Watch frame age, pacing, lost frames, resync, audio underruns and new skips. Keep the old installation for comparison.
+## 界面与实机验收
 
-## Build
+首页及设置共用 personal-scene.png。冰川白背景在 3840 × 2160 画布合成，机身和手柄来自 3840 × 3840 产品图。UWP 请求按 3840 像素宽解码。最终显示清晰度受 Xbox 应用渲染尺寸及输出设置影响。背景与串流分辨率独立。
 
-Use the manual workflow **Chiaki Video Lab v0.0.77 Latency Lab** on video/0077-latency-lab only. It builds on Windows 2022 and creates a draft prerelease for owner review. The Actions sidebar may still show the default branch workflow name. Check the run title, branch and commit before installation. No secrets are needed. The private repository is not accessed.
+1. 确认旧版仍在。首页检查边缘、文字和焦点，进入设置逐页试用方向键、A 和 B。切换音频模式时检查相关行同步隐藏。返回并重启检查保存。
+2. 配对后用 Local Connect 连接。测试 V12 和 V20 二次带宽声明，目标可选 100、150、200、250 Mbps。目标为请求值，PS5 实际输出随场景变化。
+3. 在同一游戏场景检查 HUD 开关、声音、手柄、HDR、FSR、CAS、恢复串流及断开。确认休眠操作可取消。HUD 沿用 0078 的采样策略。关闭浮层后仍有后台计时。
+4. 本地可运行 python3 source/check-build-payloads.py。离线校验不包含 Windows 编译、Xbox 显示及实际性能测试。
 
-The workflow includes the exact source-generation payloads. The decoded versions in source/ are provided for inspection. The workflow remains the canonical build entry. The pinned upstream and submodules are downloaded by the workflow, then patched and compiled with the existing commands. The 0046 frozen workflow is provided as a non-executable reference and its checksum verified at build time.
+## 1.0 串流菜单
 
-## Before release
-
-Review third-party licenses and any remaining artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate side-by-side installation on Xbox and compare latency with 0076. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
-
-This project is intended to be distributed under AGPL-3.0-only for the port's covered code; independent third-party components retain their respective terms.
-
-## 0.0.74.0 Extreme R2
-
-Adds LAN v5 Extreme R2 as an optional audio mode. Existing audio modes and video processing are retained. Xbox hardware validation is pending.
-
-## 0.0.75.0 Extreme Refined
-
-Selectable modes: Adaptive PCM Classic, LAN v5 Direct Extreme, LAN v5 Direct Balanced, LAN v5 Extreme Refined. The three existing modes retain their original runtime policies. Refined uses Extreme's 10 ms startup, two 5 ms voice blocks, and identical trim and drift policy; only its PCM shortage concealment changes (maximum 5 ms taper, no extra PCM queue). Shortage counters still report missing real PCM. Retired audio modes are hidden in settings; their implementation remains dormant for compatibility. Existing saved options migrate to the corresponding retained mode; Refined is opt-in. Xbox hardware validation is pending. The workflow verifies every embedded payload against source/ before compiling.
-
-## 0.0.76.0 Refined Smooth Splice
-
-Cumulative update of 0075: the four selectable audio modes remain unchanged. Refined alone now uses a bounded stereo waveform-matching search and 16-frame smooth crossfade within the existing 240-frame block when real PCM is trimmed and the previous output is continuous. Exactly the same PCM frame count is trimmed and submitted, with no extra queue or waiting. Startup, shortage recovery, overflow, drift, trim thresholds/cooldown, original Extreme, Balanced, Classic, video and input behavior remain unchanged. If no compatible stereo seam exists the original linear fade is used, not an additional wait or different trim amount. Xbox hardware validation is pending.
+LB + LT + RB + RT 呼出右侧菜单，上下移动，A 选择，B 返回。详细 HUD 模式下，选中 Performance HUD 后可左右翻页。断开与休眠均需再次确认，默认选中 Cancel。
