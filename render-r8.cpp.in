@@ -1,0 +1,273 @@
+// Offline harness only. test-r8.py embeds the exact source emitted by gpu.py.
+// Fake time, frame ownership, swap chain and GPU completions are deterministic.
+#include <algorithm>
+#include <atomic>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <vector>
+using DWORD=uint32_t;using UINT=unsigned;using HRESULT=int;using HANDLE=void*;
+constexpr int S_OK=0,S_FALSE=1,E_FAIL=-1,DXGI_ERROR_FRAME_STATISTICS_DISJOINT=-2;
+constexpr int DXGI_ERROR_WAS_STILL_DRAWING=-3,DXGI_STATUS_OCCLUDED=2,DXGI_PRESENT_DO_NOT_WAIT=8;
+constexpr int D3D11_QUERY_EVENT=1,D3D11_ASYNC_GETDATA_DONOTFLUSH=1;
+constexpr DWORD WAIT_OBJECT_0=0,WAIT_TIMEOUT=258,WAIT_FAILED=0xffffffffu;
+constexpr int ERROR_GEN_FAILURE=31,FALSE=0,THREAD_PRIORITY_ABOVE_NORMAL=1;
+bool FAILED(int h){return h<0;} bool SUCCEEDED(int h){return h>=0;}
+int HRESULT_FROM_WIN32(int e){return -e;}
+int GetLastError(){return 6;} int GetCurrentThread(){return 0;} void SetThreadPriority(int,int){}
+struct LARGE_INTEGER{int64_t QuadPart=0;};
+static int64_t fakeNow=0;
+void QueryPerformanceCounter(LARGE_INTEGER *t){t->QuadPart=fakeNow;}
+void QueryPerformanceFrequency(LARGE_INTEGER *t){t->QuadPart=1000000;}
+void YieldProcessor(){++fakeNow;}
+struct DXGI_FRAME_STATISTICS {UINT PresentCount=0,PresentRefreshCount=0,SyncRefreshCount=0;LARGE_INTEGER SyncQPCTime;};
+struct IDXGISwapChain1 {
+    DXGI_FRAME_STATISTICS stats{};
+    HRESULT result=S_OK,show=S_OK;
+    unsigned calls=0,presents=0,idCalls=0,flags=0,interval=0,cost=0;
+    HRESULT GetFrameStatistics(DXGI_FRAME_STATISTICS *out){++calls;fakeNow+=cost;*out=stats;return result;}
+    HRESULT GetLastPresentCount(UINT *id){++idCalls;*id=presents;return S_OK;}
+    HRESULT Present(unsigned si,unsigned fl){++presents;interval=si;flags=fl;fakeNow+=50;return show;}
+};
+struct D3D11_QUERY_DESC{int Query;unsigned flags;};
+using UINT64=uint64_t;
+constexpr int D3D11_QUERY_TIMESTAMP_DISJOINT=2,D3D11_QUERY_TIMESTAMP=3;
+struct D3D11_QUERY_DATA_TIMESTAMP_DISJOINT {uint64_t Frequency;bool Disjoint;};
+struct ID3D11Query{};
+struct ID3D11Device{
+    ID3D11Query node;
+    HRESULT CreateQuery(D3D11_QUERY_DESC*,ID3D11Query **out){*out=&node;return S_OK;}
+};
+struct ID3D11DeviceContext{
+    unsigned flushes=0,ends=0;
+    bool disjoint=false;int idx=0;HRESULT api=S_OK;
+    void Begin(ID3D11Query*){}
+    HRESULT GetData(ID3D11Query*,void* data,int bytes,int){
+        if(!data)return S_OK;
+        if(api!=S_OK)return api;
+        if(bytes==sizeof(D3D11_QUERY_DATA_TIMESTAMP_DISJOINT)){
+            *static_cast<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT*>(data)={1000000,disjoint};idx=0;
+        }else{
+            const uint64_t times[]={100,2100,9000,15000,17700};
+            *static_cast<uint64_t*>(data)=times[idx++];
+        }
+        return S_OK;
+    }
+    void Flush(){++flushes;}
+    void End(ID3D11Query*){++ends;}
+};
+template<class T> struct ComPtr{
+    T* x=nullptr; T *Get(){return x;} T** GetAddressOf(){return &x;}
+    T* operator->(){return x;} explicit operator bool()const{return x!=nullptr;}
+};
+struct Ref {size_t size; uint8_t* data;};
+struct AVFrame{Ref* opaque_ref;};
+using FramePtr=std::unique_ptr<AVFrame>;
+static std::function<DWORD(DWORD)> fakeWait;
+DWORD WaitForSingleObjectEx(HANDLE,DWORD limit,int){return fakeWait(limit);}
+// @telemetry
+// @legacy
+struct Backend {
+    bool immediate=true;
+    int pacing=2,effect=1;
+    float sharpness=1.f;
+    Paced5 paced5;
+    int64_t next5(int64_t start,int64_t){return start+16667;}
+    void align5(int64_t,int64_t){}
+    int64_t deadline4(){return 0;}
+    std::atomic<uint64_t> computeUsed{6};
+
+    struct {bool uav=true;} scaledRGB;
+    // @timers
+    // @fields
+    ID3D11Device deviceImpl;
+    ID3D11DeviceContext contextImpl;
+    IDXGISwapChain1 chainImpl;
+    Stamp stamps[8]{};Ref refs[8]{};
+    int draws=0,lateDraws=0,finals=0;int64_t finalKey=0;
+    Backend(){
+        device.x=&deviceImpl;chain.x=&chainImpl;context.x=&contextImpl;initGpuTimers();
+        trace8.reset(new TraceR8());presentation.trace8=trace8.get();
+        latencyHandle=this;actualLatency=2;decodeEnded=true;
+    }
+    void enqueue(int i,bool f=true){
+        stamps[i]={fakeNow-4000,fakeNow-100,fakeNow-3800,i,f};
+        refs[i]={sizeof(Stamp),reinterpret_cast<uint8_t*>(&stamps[i])};
+        readyFrames.emplace_back(new AVFrame{&refs[i]});readyCount=readyFrames.size();
+    }
+    template<class T> HRESULT draw(AVFrame *frame,bool late,T cb){
+        ++draws;fakeNow+=1200;
+        if(late){++lateDraws;if(!cb())return S_FALSE;}
+        finalKey=readStamp8(frame).key8; ++finals;return S_OK;
+    }
+    // @render
+};
+using A=AdaptiveR8;
+void train(A& a,int64_t step=16683){
+    a.hz=1000000.;
+    for(unsigned i=1;i<40;++i){
+        const int64_t sync=1000000+i*step;
+        fakeNow=sync+7500;a.observe(i,sync,fakeNow);
+        if(i%3==0)a.price(11400+(i%4)*80,fakeNow);
+        (void)a.choose(fakeNow,fakeNow-4000,fakeNow-100,0);
+    }
+}
+A::Plan pick(A& a,int flight=0){return a.choose(fakeNow,fakeNow-4000,fakeNow-100,flight);}
+void policy(){
+    assert(A::eligible(6,false,1,10,268,3840,2160));
+    for(int i=0;i<=5;++i)assert(!A::eligible(i,false,1,10,268,3840,2160));
+    for(int opt:{76,140,204,524,1036})assert(!A::eligible(6,false,1,10,opt,3840,2160));
+    assert(!A::eligible(6,true,1,10,268,3840,2160));
+    assert(!A::eligible(6,false,1,9,268,3840,2160));
+    assert(!A::eligible(6,false,1,10,268,1920,1080));
+    assert(!A::eligible(6,false,2,10,268,3840,2160));
+    for(int h:{5994,6000}){
+        A a;a.hz=10000000.;
+        for(unsigned i=1;i<=60000;++i){
+            const int64_t sync=10000000LL+i*1000000000LL/h+int(i%17)*5;
+            const auto now=sync+75000;
+            a.observe(i,sync,now);
+            if(i%8==0)a.price(12000,now);
+            const auto p=a.choose(now,now-42000,now-300,1);
+            if(i<48)assert(!p.tryEarly);
+            if(i>50){
+                assert(a.locked(now)&&p.tick>now&&p.tryEarly);
+                assert(std::abs(p.tick-sync-1000000000LL/h)<300);
+                assert(p.budgetUs>=12350&&p.budgetUs<=12400);
+            }
+        }
+        assert(a.samples==24);
+        a.restart();assert(!a.anchor&&!a.samples&&!a.period&&a.hz==10000000);
+    }
+    A a;train(a);assert(pick(a).tryEarly&&!pick(a,3).tryEarly);
+    auto b=a;b.price(0,0);assert(!pick(b).tryEarly);
+    b=a;b.defer(fakeNow);assert(!pick(b).tryEarly);
+    b=a;b.observe(b.refresh,b.anchor,fakeNow);assert(pick(b).tryEarly);
+    b.observe(b.refresh,b.anchor-1,fakeNow);assert(!b.locked(fakeNow));
+    b=a;b.observe(1,b.anchor,fakeNow);assert(!b.locked(fakeNow));
+    b=a;b.observe(b.refresh+5,b.anchor+5*16683,fakeNow+5*16683);assert(!b.locked(fakeNow+5*16683));
+    b=a;b.observe(b.refresh+1,fakeNow+10,fakeNow);assert(!b.locked(fakeNow));
+    b=a;b.observe(b.refresh+1,b.anchor+8333,fakeNow+8333);assert(!b.locked(fakeNow+8333));
+    b=a;b.priced=fakeNow-600001;assert(!pick(b).tryEarly);
+    b=a;b.jitter=451;assert(!pick(b).tryEarly);
+    b=a;b.pressure=0;b.anchor=fakeNow-100;assert(!pick(b).tryEarly);
+    b.waited(12000);assert(pick(b).tryEarly);
+    b=a;b.priorArrival=fakeNow-6000;assert(!pick(b).tryEarly);
+    b=a;assert(!b.choose(fakeNow,fakeNow-20000,fakeNow-15000,0).tryEarly);
+    b=a;b.price(23000,fakeNow);assert(!pick(b).tryEarly);
+    for(int i=0;i<24;++i){a.price(17750,fakeNow);}assert(!pick(a).tryEarly);
+    assert(!a.locked(fakeNow+50000));
+    A fast;train(fast,8333);assert(!pick(fast).tryEarly);
+    assert(A::waitLimit(0)==40&&A::waitLimit(1300)==38&&A::waitLimit(40001)==0);
+    for(unsigned mask=0;mask<16;++mask)
+        assert(A::keepEarly(mask&1,mask&2,mask&4,mask&8)==(mask==3));
+    std::cout<<"PASS policy, 120000 synthetic refreshes, warmup, expiry, load and bursts\n";
+}
+void probe(){
+    A a;a.hz=1000000.;PresentProbe p;IDXGISwapChain1 sc;p.clock8=&a;
+    auto t=std::make_unique<TraceR8>();p.trace8=t.get();
+    for(unsigned i=1;i<18;++i){
+        fakeNow=1000000+16683*i;sc.stats={i,i,i,{fakeNow-75}};
+        p.poll(&sc);p.poll(&sc);
+    }
+    assert(a.locked(fakeNow)&&sc.calls==17&&!sc.idCalls);
+    p.enabled=true;t->begin(77);p.remember77(18,fakeNow+200,fakeNow+100,77);
+    fakeNow+=16683;sc.stats={18,18,18,{fakeNow-400}};p.poll(&sc);
+    auto *v=t->find(77);assert(sc.idCalls==1&&v&&v[16]==fakeNow&&v[19]==fakeNow-400);
+    t->begin(77+TraceR8::N);assert(!t->find(77)&&t->find(77+TraceR8::N)[16]==0);
+    t->rx[5].v[0]=5;t->replace(5,7,1);assert(t->rx[5].v[12]==7);
+    sc.result=DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
+    for(int i=0;i<3;++i){fakeNow+=17000;p.poll(&sc);}
+    assert(!a.locked(fakeNow)&&p.disjoint==3);
+    sc.result=S_OK;fakeNow+=17000;p.poll(&sc);assert(sc.calls==21);
+    fakeNow+=1000000;sc.stats={19,19,19,{fakeNow-100}};p.poll(&sc);assert(sc.calls==22&&a.anchor);
+    sc.cost=2500;fakeNow+=17000;p.poll(&sc);assert(!a.anchor);
+    fakeNow+=17000;p.poll(&sc);assert(sc.calls==23&&!a.anchor);
+    std::cout<<"PASS DXGI feedback, backoff, ring wrap, key associations\n";
+}
+void renders(){
+    for(int mode=0;mode<6;++mode){
+        Backend b;b.pacing=mode;b.immediate=(mode!=1);b.enqueue(1);
+        int waits=0;fakeWait=[&](DWORD){++waits;return WAIT_OBJECT_0;};
+        b.renderLoop();
+        assert(b.finals==1&&b.presented==1&&b.chainImpl.presents==1&&b.state==3);
+        assert(b.chainImpl.interval==unsigned(mode==1)&&b.chainImpl.flags==unsigned(mode==5?0:8));
+        assert(waits==(mode==5?0:1));
+    }
+    enum Scenario{Available,Busy,Newer,Reset,Stopping,Timeout,Invalid,StillDrawing,NoHandle,
+                  Hot,Uncertain,OtherFormat,WrongShader,Off,NoTiming,Count};
+    for(int which=0;which<Count;++which){
+        Backend b;b.adaptive8=true;train(b.planner8);
+        b.presentation.clock8=&b.planner8;b.presentation.enabled=true;
+        b.chainImpl.stats={39,39,39,{b.planner8.anchor}};
+        if(which==StillDrawing)b.chainImpl.show=DXGI_ERROR_WAS_STILL_DRAWING;
+        if(which==NoHandle)b.latencyHandle=nullptr;
+        if(which==Hot)for(int i=0;i<24;++i)b.planner8.price(19000,fakeNow);
+        if(which==Uncertain)b.chainImpl.result=E_FAIL;
+        if(which==WrongShader)b.computeUsed=4;
+        if(which==Off){b.adaptive8=false;b.presentation.clock8=nullptr;b.trace8.reset();b.presentation.trace8=nullptr;}
+        if(which==NoTiming)b.gpuTimingEnabled=false;
+        b.enqueue(1,which!=OtherFormat);
+        unsigned calls=0,acquired=0;
+        fakeWait=[&](DWORD limit){
+            ++calls;assert(calls<=2);
+            if(!limit&&which==Invalid)return WAIT_FAILED;
+            if(!limit&&which!=Available&&which!=StillDrawing)return WAIT_TIMEOUT;
+            if(which>=Hot)assert(limit==40);
+            if(which>=Busy&&which<=Timeout)assert(limit==38);
+            if(which==Newer)b.enqueue(2);
+            if(which==Reset)++b.epoch;
+            if(which==Stopping)b.stop=true;
+            if(which==Timeout){fakeNow+=limit*1000;return WAIT_TIMEOUT;}
+            ++acquired;return WAIT_OBJECT_0;
+        };
+        b.renderLoop();assert(b.state==3&&!b.failures&&b.flightCount==0);
+        const bool early=which>=Busy&&which<=Timeout;
+        const bool aborted=which==Reset||which==Stopping||which==Timeout;
+        assert(calls==(early?2u:which==NoHandle?0u:1u));
+        assert(b.lateDraws==int(early)&&b.finals==int(!aborted));
+        assert(b.chainImpl.presents==unsigned(!aborted)&&acquired<=1);
+        assert(b.presented==unsigned(!aborted&&which!=StillDrawing));
+        if(which==Available)assert(b.trace8->find(1)[25]==1);
+        if(which==StillDrawing)assert(b.presentBusy==1&&!b.planner8.anchor&&b.trace8->find(1)[11]==-3);
+        if(which==Busy)assert(b.counts4[17]==1&&b.trace8->find(1)[25]==2&&b.finalKey==1);
+        if(which==Newer)assert(b.draws==2&&b.finalKey==2&&b.lateDrops==1&&b.trace8->find(1)[25]==3);
+        if(which==Invalid)assert(b.waitableMode==2);
+        if(which==Timeout)assert(b.latencyWaitTimeout==1&&b.trace8->find(1)[25]==4);
+        if(which==Hot||which==OtherFormat||which==WrongShader)assert(!b.counts4[16]);
+    }
+    std::cout<<"PASS actual renderLoop, six legacy modes, "<<Count<<" adaptive/control scenarios\n";
+}
+void timers(){
+    Backend b;b.adaptive8=true;b.currentF8=true;b.drawKey8=1;b.planner8.hz=1000000;
+    auto *row=b.trace8->begin(1);
+    auto sample=[&](){
+        fakeNow+=125000;
+        for(int i=1;i<8;i++)assert(!b.beginGpuTiming());
+        auto *s=b.beginGpuTiming();assert(s);
+        for(unsigned i=1;i<5;i++)b.markGpuTiming(s,i);
+        b.endGpuTiming(s);return s;
+    };
+    auto *s=sample();b.contextImpl.api=S_FALSE;b.pollGpuTimers();
+    assert(s->pending&&!b.planner8.samples);
+    b.contextImpl.api=S_OK;b.pollGpuTimers();
+    assert(!s->pending&&row[21]==11600&&row[22]==2000&&row[23]==6900&&row[24]==2700);
+    assert(b.planner8.samples==1&&b.planner8.typical==11600);
+    sample()->discard=true;b.pollGpuTimers();assert(b.planner8.samples==1);
+    sample();++b.planningEpoch8;b.pollGpuTimers();assert(b.planner8.samples==1);
+    sample();fakeNow+=600000;b.pollGpuTimers();assert(b.planner8.samples==1);
+    sample();b.contextImpl.disjoint=true;b.pollGpuTimers();assert(!b.planner8.samples);
+    sample();b.contextImpl.api=E_FAIL;b.pollGpuTimers();assert(!b.gpuTimingEnabled);
+    std::cout<<"PASS real timestamp query loop, exclusion of slot gap, invalid and stale samples\n";
+}
+int main(){policy();probe();timers();renders();}
