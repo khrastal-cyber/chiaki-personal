@@ -14,6 +14,9 @@ assert len(packages) == 1, packages
 package = packages[0]
 with zipfile.ZipFile(package) as z:
     files = set(z.namelist())
+    assert b'chiaki_gpu_r4\x00' in z.read('chiaki_uwp_gpu.dll'), 'R4 stats entry missing in GPU DLL'
+    assert b'chiaki_gpu_stop8\x00' in z.read('chiaki_uwp_gpu.dll'), 'R8 trace stop entry missing'
+    assert b'chiaki_uwp_stamp8\x00' in z.read('chiaki_uwp_probe.dll'), 'R8 frame metadata entry missing'
     assert not expected - files, 'Missing packaged DLLs: ' + str(expected - files)
     for name in expected:
         assert hashlib.sha256(z.read(name)).digest() == hashlib.sha256((Path('smoke') / name).read_bytes()).digest(), 'DLL hash mismatch: ' + name
@@ -23,12 +26,12 @@ with zipfile.ZipFile(package) as z:
     data = z.read('AppxManifest.xml')
     manifest = ET.fromstring(data)
     identity = manifest.find(ns + 'Identity')
-    assert identity.get('Version') == '0.0.77.0'
-    assert identity.get('Name') == 'ChiakiXbox.VideoLab77'
+    assert identity.get('Version') == '1.0.0.16'
+    assert identity.get('Name') == 'ChiakiXbox.Lab100'
     assert identity.get('Publisher') == 'CN=ChiakiXboxDev'
     assert identity.get('ProcessorArchitecture', '').lower() == 'x64'
     phone=manifest.find('{http://schemas.microsoft.com/appx/2014/phone/manifest}PhoneIdentity')
-    assert phone is not None and phone.get('PhoneProductId','').lower()=='82697671-5ce4-4ba0-9885-03861382ab22'
+    assert phone is not None and phone.get('PhoneProductId','').lower()=='256f1b4e-fb99-45b6-96de-7e43ba57574a'
     deps = manifest.find(ns + 'Dependencies')
     names = {x.get('Name') for x in deps if x.tag == ns + 'PackageDependency'}
     assert 'Microsoft.VCLibs.140.00' in names, 'Retail VC framework dependency missing'
@@ -44,7 +47,7 @@ print('SUCCESS: MSIX version, architecture and signature presence checked.')
 print('SUCCESS: Retail VC framework included.')
 print('Package:', package)
 
-BRAND_ASSETS = {'ps5-pro-card.png': ('branding/ps5-pro-card-f5eb700fe0346fe6.png', 'f5eb700fe0346fe6f3dbee6afbd8d5cc1dcd7b6b8aeecabe18985c1386908890'), 'chiaki-wordmark.png': ('branding/chiaki-wordmark-87a63b0c401aafab.png', '87a63b0c401aafab9891227f1d9f08a638f98fdf714f6fb7e601ae1167873fb4')}
+BRAND_ASSETS = {'personal-scene.png': ('branding/personal-scene.png', '9592d2a45ab7d4a4f2a7f0867df2b172d1d2203658b1bcf5457466b68fac5648'), 'chiaki-wordmark.png': ('branding/chiaki-wordmark-87a63b0c401aafab.png', '87a63b0c401aafab9891227f1d9f08a638f98fdf714f6fb7e601ae1167873fb4')}
 import hashlib
 with zipfile.ZipFile(package) as z:
     for name,(_,sha) in BRAND_ASSETS.items():
@@ -53,13 +56,13 @@ with zipfile.ZipFile(package) as z:
 print('SUCCESS: Packaged artwork matches frozen SHA-256 hashes.')
 
 uap='{http://schemas.microsoft.com/appx/manifest/uap/windows10}'
-assert manifest.find(ns+'Properties/'+ns+'DisplayName').text=='Chiaki Video Lab'
+assert manifest.find(ns+'Properties/'+ns+'DisplayName').text=='Chiaki Lab'
 visual=manifest.find(ns+'Applications/'+ns+'Application/'+uap+'VisualElements')
-assert visual.get('DisplayName')=='Chiaki Video Lab'
+assert visual.get('DisplayName')=='Chiaki Lab'
 assert visual.find(uap+'DefaultTile').get('Square71x71Logo').endswith('Square71x71Logo.png')
 assert visual.find(uap+'DefaultTile').get('Square310x310Logo').endswith('Square310x310Logo.png')
 # Verify every staged resource made it into the single MSIX, including qualified variants.
 with zipfile.ZipFile(package) as z, zipfile.ZipFile('personal69-resources/branding/personal-0071/assets.zip') as artwork:
     for name in artwork.namelist():
         assert z.read('Assets/'+name)==artwork.read(name), 'MSIX icon mismatch: '+name
-print('SUCCESS: Chiaki Video Lab manifest and all icon bytes verified.')
+print('SUCCESS: Chiaki Lab manifest and all icon bytes verified.')
