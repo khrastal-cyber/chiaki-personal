@@ -1,0 +1,861 @@
+--- Lab-R7/smoke/App.cs
++++ Lab-R8/smoke/App.cs
+@@ -1053,8 +1053,8 @@
+             codecChoice.SelectedIndex=values.ContainsKey("quality-codec-v2") && values["quality-codec-v2"] is int && (int)values["quality-codec-v2"]>=0 && (int)values["quality-codec-v2"]<=2?(int)values["quality-codec-v2"]:1;
+             codecLine.Children.Add(codecChoice);panel.Children.Add(codecLine);
+             var latencyLine=new StackPanel {Orientation=Orientation.Horizontal};
+-            pacingChoice=new ComboBox {Header="Frame pacing",MinWidth=230};pacingChoice.Items.Add("Immediate (latency 1, baseline)");pacingChoice.Items.Add("Display locked (FIFO)");pacingChoice.Items.Add("Immediate (latency 2, experimental)");pacingChoice.Items.Add("Early EASU / late slot (RCAS)");pacingChoice.Items.Add("Immediate L2 Sync");pacingChoice.Items.Add("Immediate L2 Paced");
+-            pacingChoice.SelectedIndex=values.ContainsKey("quality-pacing-v1") && values["quality-pacing-v1"] is int && (int)values["quality-pacing-v1"]>=0 && (int)values["quality-pacing-v1"]<=5?(int)values["quality-pacing-v1"]:0;
++            pacingChoice=new ComboBox {Header="Frame pacing",MinWidth=230};pacingChoice.Items.Add("Immediate (latency 1, baseline)");pacingChoice.Items.Add("Display locked (FIFO)");pacingChoice.Items.Add("Immediate (latency 2, experimental)");pacingChoice.Items.Add("Early EASU / late slot (RCAS)");pacingChoice.Items.Add("Immediate L2 Sync");pacingChoice.Items.Add("Immediate L2 Paced");pacingChoice.Items.Add("Immediate L2 Adaptive (F)");
++            pacingChoice.SelectedIndex=values.ContainsKey("quality-pacing-v1") && values["quality-pacing-v1"] is int && (int)values["quality-pacing-v1"]>=0 && (int)values["quality-pacing-v1"]<=6?(int)values["quality-pacing-v1"]:0;
+             audioBufferChoice=new ComboBox {Header="PCM target (ms)",MinWidth=180,Margin=new Thickness(12,0,0,0)};
+             for(int i=10;i<=100;i+=10)audioBufferChoice.Items.Add(i);
+             int audioMs=values.ContainsKey("quality-audio-ms-v1") && values["quality-audio-ms-v1"] is int?(int)values["quality-audio-ms-v1"]:30;
+@@ -1158,6 +1158,15 @@
+         private CheckBox labVideo77,labNet77;
+         private ComboBox labBudget77;
+         private int videoFlags77;
++        private int traceMode8=-1;
++        // An explicit, local opt-in for lab captures. The ordinary HUD never writes a file.
++        private async void SaveTrace8(byte[] data,int mode){
++            try {
++                var name=mode==6?"lab-r8-Adaptive.bin":"lab-r8-L2.bin";
++                var file=await ApplicationData.Current.LocalFolder.CreateFileAsync(name,CreationCollisionOption.ReplaceExisting);
++                await FileIO.WriteBytesAsync(file,data);
++            } catch(Exception) { /* optional diagnostics must never prevent disconnect */ }
++        }
+         private string hdmiModes77="HDMI modes unavailable";
+         private uint checkedWidth77,checkedHeight77;
+         [DllImport("chiaki_uwp_probe.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+@@ -1178,9 +1187,15 @@
+             bool fast=labVideo77.IsChecked==true;
+             int ms=labBudget77.SelectedIndex==2?2:labBudget77.SelectedIndex==1?4:16;
+             videoFlags77=(videoWake.IsChecked==true?1:0)|(fast?2:0);
++            if(presentationProbe.IsChecked==true && (pacingChoice.SelectedIndex==2||pacingChoice.SelectedIndex==6)){
++                try {
++                    if(System.IO.File.Exists(System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path,"lab-r8-trace.on")))
++                        videoFlags77|=8;
++                } catch(Exception) { /* missing or inaccessible marker means no capture */ }
++            }
+             checkedWidth77=checkedHeight77=0;
+             hdmiModes77="HDMI modes unavailable";
+-            if(chiaki_uwp_lab_config(fast?1:0,labNet77.IsChecked==true?1:0,ms,presentationProbe.IsChecked==true?1:0)!=0)
++            if(chiaki_uwp_lab_config(fast?1:0,labNet77.IsChecked==true?1:0,ms,(videoFlags77&8)!=0?3:(presentationProbe.IsChecked==true?1:0))!=0)
+                 throw new InvalidOperationException("Video Lab settings require a stopped session.");
+         }
+         private static string Bin77(ulong us){
+@@ -1238,6 +1253,8 @@
+         [DllImport("chiaki_uwp_gpu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+         private static extern void chiaki_gpu_stop();
+         [DllImport("chiaki_uwp_gpu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
++        private static extern int chiaki_gpu_stop8([Out] byte[] data,int cap);
++        [DllImport("chiaki_uwp_gpu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+         private static extern int chiaki_gpu_init_stage();
+         [DllImport("chiaki_uwp_gpu.dll",CallingConvention=CallingConvention.Cdecl,ExactSpelling=true)]
+         private static extern int chiaki_gpu_init_error();
+@@ -1294,8 +1311,9 @@
+             try {
+                 ptr=Marshal.GetIUnknownForObject(videoElement);
+                 uint width=RenderWidth(); uint height=width*9/16;
+-                int rc=chiaki_gpu_start(videoFeed.Generation,ptr,width,height,textureChoice.SelectedIndex==0?1:0,requestedCodec,pacingChoice.SelectedIndex,activeEffect,activeSharp,activeOpt,presentationProbe.IsChecked==true?1:0,reuseGpu.IsChecked==true?1:0,videoFlags77 | (pacingChoice.SelectedIndex>=4 && hdmiHz>=23 && hdmiHz<=240 ? ((int)Math.Round(hdmiHz*100.0)<<8) : 0));
++                int rc=chiaki_gpu_start(videoFeed.Generation,ptr,width,height,textureChoice.SelectedIndex==0?1:0,requestedCodec,pacingChoice.SelectedIndex,activeEffect,activeSharp,activeOpt,presentationProbe.IsChecked==true?1:0,reuseGpu.IsChecked==true?1:0,videoFlags77 | ((pacingChoice.SelectedIndex>=4 && hdmiHz>=23 && hdmiHz<=240) || ((videoFlags77&8)!=0 && hdmiHz>=23 && hdmiHz<=240) ? ((int)Math.Round(hdmiHz*100.0)<<8) : 0));
+                 if(rc!=0) throw new InvalidOperationException("D3D11 start stage "+chiaki_gpu_init_stage()+" HRESULT 0x"+rc.ToString("X8")+" FFmpeg "+chiaki_gpu_init_error());
++                traceMode8=(videoFlags77&8)!=0?pacingChoice.SelectedIndex:-1;
+                 gpuActive=true;
+                 ShowVideo();
+             } finally { if(ptr!=IntPtr.Zero) Marshal.Release(ptr); }
+@@ -1304,7 +1322,19 @@
+         {
+             StopFastInput();inputLast=0;
+             StopHaptics();NeutralPad(); if(!keepAudio) StopAudio();
+-            if(gpuActive) { try { chiaki_gpu_stop(); } catch(Exception ex){ videoError=Error(ex); } }
++            if(gpuActive) {
++                bool closed8=false;
++                if(traceMode8>=0){
++                    try {
++                        var data=new byte[(16+8192*(14+28))*8];
++                        int n=chiaki_gpu_stop8(data,data.Length);
++                        closed8=true;
++                        if(n==data.Length)SaveTrace8(data,traceMode8);
++                    } catch(Exception) { /* fall back to the original stop entry */ }
++                }
++                if(!closed8) { try { chiaki_gpu_stop(); } catch(Exception ex){ videoError=Error(ex); } }
++                traceMode8=-1;
++            }
+             gpuActive=false; videoFeed=null;
+             if(videoRoot!=null) ShowDiagnostics();
+         }
+@@ -1370,7 +1400,7 @@
+                 int presentStart=metrics.Length;
+                 metrics+="\n"+PresentDiagnostics();
+ 
+-                string pace=gpuStats[64]==5?"Immediate L2 Paced":gpuStats[64]==4?"Immediate L2 Sync":gpuStats[64]==1?"FIFO":gpuStats[64]==2?"Immediate L2":gpuStats[64]==3?(gpuStats[66]>0?"Early EASU":"Early EASU (baseline until active)"):"Immediate L1";
++                string pace=gpuStats[64]==6?"Immediate L2 Adaptive (F)":gpuStats[64]==5?"Immediate L2 Paced":gpuStats[64]==4?"Immediate L2 Sync":gpuStats[64]==1?"FIFO":gpuStats[64]==2?"Immediate L2":gpuStats[64]==3?(gpuStats[66]>0?"Early EASU":"Early EASU (baseline until active)"):"Immediate L1";
+                 metrics+=$"\n{(gpuStats[29]==1?"GPU Copy":gpuStats[6]>0?"Direct + fallback":"Zero Copy")} | {pace} | DXGI limit {gpuStats[65]} | Queue {gpuStats[22]}/{(gpuStats[34]==1?1:3)} | GPU in-flight {gpuStats[23]}/4 peak {gpuStats[75]} | Drops {gpuStats[17]}";
+                 metrics+=$"\nPresent busy {gpuStats[18]} | Sync late {gpuStats[19]} | Occluded {gpuStats[20]} | GPU waits {gpuStats[21]} | Query errors {gpuStats[26]}";
+                 int queueStart=metrics.Length;
+@@ -1654,7 +1684,7 @@
+                 else SettingsAdd(settingsPages[5],item);
+             }
+             settingsPages[6].Children.Insert(1,Text("Chiaki Lab",19));
+-            settingsPages[6].Children.Insert(2,Text("Version 1.0 R7  ·  Xbox UWP  ·  Chiaki-ng",15,true));
++            settingsPages[6].Children.Insert(2,Text("Version 1.0 R8  ·  Xbox UWP  ·  Chiaki-ng",15,true));
+             settingsPages[6].Children.Add(Text("Chiaki-ng: https://github.com/chiaki-ng/chiaki-ng",14,true));
+             var layout=new Grid();layout.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(360)});layout.ColumnDefinitions.Add(new ColumnDefinition());
+             layout.Children.Add(nav);
+@@ -1753,7 +1783,7 @@
+             settingsSection.Margin=new Thickness(66,130,66,0);settingsSection.VerticalAlignment=VerticalAlignment.Top;
+             outer.Children.Add(settingsSection);
+             var bottom=new Grid{Margin=new Thickness(68,0,68,38),VerticalAlignment=VerticalAlignment.Bottom};
+-            var version=ExitText("Version 1.0 R7",20);version.HorizontalAlignment=HorizontalAlignment.Left;bottom.Children.Add(version);
++            var version=ExitText("Version 1.0 R8",20);version.HorizontalAlignment=HorizontalAlignment.Left;bottom.Children.Add(version);
+             var keys=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12,HorizontalAlignment=HorizontalAlignment.Right};
+             foreach(string k in new[]{"A","B"}){
+                 var t=ExitText(k,18);t.HorizontalAlignment=HorizontalAlignment.Center;
+--- Lab-R7/upstream/lib/uwp_gpu.cpp
++++ Lab-R8/upstream/lib/uwp_gpu.cpp
+@@ -13,6 +13,7 @@
+ #include <deque>
+ #include <cstdarg>
+ #include <memory>
++#include <new>
+ #include <vector>
+ #include <chrono>
+ #include <cstring>
+@@ -63,13 +64,145 @@
+ extern "C" __declspec(dllimport) int __cdecl chiaki_uwp_video_recover(uint32_t);
+ extern "C" __declspec(dllimport) int __cdecl chiaki_uwp_video_take(uint32_t,uint8_t**,int*,int64_t*);
+ extern "C" __declspec(dllimport) void __cdecl chiaki_uwp_lab_release(uint8_t*);
++extern "C" __declspec(dllimport) void __cdecl chiaki_uwp_stamp8(int64_t*);
+ static_assert(AV_INPUT_BUFFER_PADDING_SIZE<=64,"Increase LAB77_PAD in the video bridge");
+ static void releaseCompressed77(void*,uint8_t *data){chiaki_uwp_lab_release(data);}
+ #define API extern "C" __declspec(dllexport)
+ namespace {
+ struct FrameDelete { void operator()(AVFrame *p) const { av_frame_free(&p); } };
+ using FramePtr=std::unique_ptr<AVFrame,FrameDelete>;
+-struct Stamp {int64_t arrival,decoded,dequeued;};
++// LAB8_BEGIN. Render-thread policy. Only the estimator consumes display timing.
++// No sleeps, present calls, clock polling or frame ownership in this component.
++struct AdaptiveR8 {
++    struct Plan { int64_t tick=0, budgetUs=0, slackUs=0; bool tryEarly=false; };
++    double hz=0, period=0, jitter=0, correction=0;
++    double cost[24]{}, typical=0, tail=0, pressure=0, arrivalJitter=0;
++    uint32_t refresh=0;
++    int64_t anchor=0, feedback=0, priced=0, backoff=0, priorArrival=0;
++    unsigned confidence=0, samples=0, pos=0, stable=0;
++    uint64_t resets=0;
++    double us(int64_t ticks) const {return hz>0?double(ticks)*1000000.0/hz:0.;}
++    int64_t ticks(double t) const {return int64_t(t*(hz/1000000.)+.5);}
++    void invalidate(){
++        if(anchor)++resets;
++        confidence=0;anchor=feedback=0;correction=0;refresh=0;period=jitter=0;
++    }
++    void restart(){
++        const double f=hz;const uint64_t r=resets+1;
++        *this=AdaptiveR8{};hz=f;resets=r;
++    }
++    void observe(uint32_t count,int64_t sync,int64_t now){
++        if(hz<=0||!count||sync<=0||sync>now||us(now-sync)>45000.){invalidate();return;}
++        if(!anchor){anchor=sync;refresh=count;feedback=now;return;}
++        if(count==refresh){
++            if(sync!=anchor||us(now-feedback)>45000.)invalidate();
++            return;
++        }
++        if(count<refresh||count-refresh>4||sync<=anchor||now<feedback){invalidate();return;}
++        const unsigned n=count-refresh;
++        const double dt=us(sync-anchor), raw=dt/n;
++        if(raw<15800.||raw>17500.){invalidate();return;}
++        if(!period)period=raw;
++        const double error=dt+correction-n*period;
++        if(std::abs(error)>1000.){invalidate();return;}
++        // Filter phase separately from rate. A delayed reading cannot move the grid a whole cycle.
++        period+=.06*error/n;
++        correction=error*.65;
++        jitter+=.15*(std::abs(error)-jitter);
++        anchor=sync;refresh=count;feedback=now;
++        if(confidence<1024)++confidence;
++    }
++    void price(uint64_t gpuUs,int64_t now){
++        if(!gpuUs||gpuUs>100000){samples=pos=0;priced=0;return;}
++        cost[pos]=double(gpuUs);pos=(pos+1)%24;
++        if(samples<24)++samples;
++        double temp[24];std::copy(cost,cost+samples,temp);std::sort(temp,temp+samples);
++        typical=temp[(samples-1)/2];tail=temp[(samples*9-1)/10];priced=now;
++        if(gpuUs>22000)defer(now);
++    }
++    void defer(int64_t now){backoff=now+ticks(250000.);}
++    void waited(double waitUs){
++        const double w=(std::min)(12000.,(std::max)(0.,waitUs));
++        pressure+=(w-pressure)*(w>pressure?.25:.04);
++    }
++    bool locked(int64_t now) const {
++        return confidence>=8&&period>=16400.&&period<=16950.&&jitter<=450.&&
++               now>=anchor&&us(now-anchor)<=45000.&&now>=feedback&&us(now-feedback)<=45000.;
++    }
++    Plan choose(int64_t now,int64_t arrival,int64_t decoded,unsigned flying){
++        Plan p;
++        if(!arrival||arrival>decoded||decoded>now||!decoded){stable=0;priorArrival=0;return p;}
++        if(priorArrival&&arrival!=priorArrival){
++            const double gap=us(arrival-priorArrival);
++            if(gap<6000.||gap>28000.){stable=0;arrivalJitter=0;}
++            else {
++                if(stable<100)++stable;
++                arrivalJitter+=.10*(std::abs(gap-(period?period:16683.))-arrivalJitter);
++            }
++        }
++        priorArrival=arrival;
++        if(!locked(now)||samples<6||now<priced||us(now-priced)>600000.||typical<=0.)return p;
++        const double margin=350.+(std::min)(1250.,2.*jitter+.15*arrivalJitter);
++        const double budget=typical+.50*(tail-typical)+margin;
++        p.budgetUs=int64_t(budget+.5);
++        double age=us(now-anchor)+correction;
++        double toNext=std::ceil((age+1.)/period)*period-age;
++        p.tick=now+ticks(toNext);p.slackUs=int64_t(toNext-budget);
++        // Keep the stock L2 policy during bursts, overload, stale work or a bad slot event.
++        if(stable<4||arrivalJitter>3500.||now<backoff||flying>2||typical>=period*.97||
++           tail>1.25*period||us(now-decoded)>period*.5||us(now-arrival)>period)return p;
++        // A full draw started after waiting for capacity is at risk of missing this refresh.
++        // Even if the current refresh is lost, starting the offscreen part now can help the next.
++        p.tryEarly=toNext-budget<=period*.20+pressure;
++        return p;
++    }
++    static bool eligible(int mode,bool hdr,int effect,int strength,int opt,unsigned w,unsigned h){
++        return mode==6&&!hdr&&effect==1&&strength==10&&opt==268&&w==3840&&h==2160;
++    }
++    static unsigned waitLimit(double spentUs){
++        if(spentUs>=40000.)return 0;
++        if(spentUs<=0.)return 40;
++        return unsigned((40000.-spentUs)/1000.);
++    }
++    static bool keepEarly(bool slot,bool sameEpoch,bool stopping,bool newer){
++        return slot&&sameEpoch&&!stopping&&!newer;
++    }
++};
++// Optional, session-local telemetry. Decoder owns rx, renderer owns draw.
++// Never read a writer's ring from the other thread. Export only after both joins.
++struct TraceR8 {
++    static constexpr unsigned N=8192, RX=14, DRAW=28;
++    struct In {int64_t v[RX];};
++    struct Out {int64_t v[DRAW];};
++    int64_t head[16]{808,1,N,RX,DRAW};
++    In rx[N]{};
++    Out draw[N]{};
++    int64_t *begin(int64_t key){
++        if(key<=0)return nullptr;
++        auto &r=draw[uint64_t(key)%N];
++        r=Out{};r.v[0]=key;return r.v;
++    }
++    int64_t *find(int64_t key){
++        if(key<=0)return nullptr;
++        auto &r=draw[uint64_t(key)%N];
++        return r.v[0]==key?r.v:nullptr;
++    }
++    void replace(int64_t key,int64_t newer,unsigned phase){
++        if(key<=0)return;
++        auto &a=rx[uint64_t(key)%N];
++        if(a.v[0]==key){a.v[12]=newer;a.v[13]=phase;}
++    }
++};
++static_assert(sizeof(TraceR8)==(16+8192*(14+28))*8,"Lab8 binary trace layout");
++// LAB8_END
++
++struct Stamp {int64_t arrival,decoded,dequeued;int64_t key8=0;bool f8=false;};
++static Stamp readStamp8(const AVFrame *frame){
++    Stamp st={};
++    if(frame&&frame->opaque_ref&&frame->opaque_ref->size>=sizeof(st))
++        memcpy(&st,frame->opaque_ref->data,sizeof(st));
++    return st;
++}
+ static int64_t qpcNow(){LARGE_INTEGER x;QueryPerformanceCounter(&x);return x.QuadPart;}
+ static uint64_t elapsedUs(int64_t a,int64_t b){static const int64_t f=[](){LARGE_INTEGER x;QueryPerformanceFrequency(&x);return x.QuadPart;}();return a>0&&b>=a&&f>0?(uint64_t)((b-a)*1000000.0/f):0;}
+ // Observation only: a DXGI snapshot is not a per-frame notification or a photon measurement.
+@@ -93,6 +226,8 @@
+ };
+ 
+ struct PresentProbe {
++    AdaptiveR8 *clock8=nullptr;TraceR8 *trace8=nullptr;
++    int64_t retryClock8=0;
+     bool enabled=false; // Set before the render thread starts; immutable during a session.
+     std::mutex lock;
+     uint64_t calls=0,valid=0,disjoint=0,errors=0,zero=0,observed=0,unseen=0,adjacent=0,refreshSum=0,late=0,refreshMax=0;
+@@ -103,24 +238,28 @@
+     int64_t lastAttempt=0,lastValid=0,lastChange=0,lastSubmit=0,winStart=0;
+     uint64_t ahead=0;unsigned failuresInRow=0;
+     // Only the render thread touches the ID table. Never interpolate across a reset.
+-    struct LabId {UINT id; int64_t submit,arrival;};
++    struct LabId {UINT id; int64_t submit,arrival,key8;};
+     LabId pending77[32]{};
+     Quantiles77 refresh77,observed77;
+-    void remember77(UINT id,int64_t submit,int64_t arrival){
+-        if(id&&arrival>0&&submit>=arrival)pending77[id%32]={id,submit,arrival};
++    void remember77(UINT id,int64_t submit,int64_t arrival,int64_t key8){
++        if(id&&arrival>0&&submit>=arrival)pending77[id%32]={id,submit,arrival,key8};
+     }
+     void observe77(const DXGI_FRAME_STATISTICS &fs,int64_t now){
+         auto &p=pending77[fs.PresentCount%32];
+         if(!p.id||p.id!=fs.PresentCount)return;
+         const int64_t sync=fs.SyncQPCTime.QuadPart;
+         if(now>=p.submit&&elapsedUs(p.arrival,now)<1000000){
++            if(trace8)if(auto *a=trace8->find(p.key8)){
++                a[16]=now;a[17]=fs.PresentRefreshCount;a[18]=fs.SyncRefreshCount;
++                a[19]=sync;a[20]=disjoint+errors+zero;
++            }
+             observed77.add(elapsedUs(p.arrival,now));
+             if(fs.SyncRefreshCount==fs.PresentRefreshCount&&sync>=p.submit&&sync<=now)
+                 refresh77.add(elapsedUs(p.arrival,sync));
+         }
+         p.id=0;
+     }
+-    void resetSequence(){for(auto &x:pending77)x.id=0;have=false;aheadValid=false;winStart=0;winObserved=0;windowUs=0;rateMilli=0;lastValid=0;lastChange=0;}
++    void resetSequence(){if(clock8)clock8->invalidate();for(auto &x:pending77)x.id=0;have=false;aheadValid=false;winStart=0;winObserved=0;windowUs=0;rateMilli=0;lastValid=0;lastChange=0;}
+     void submitted(int64_t now){
+         if(!enabled)return;
+         std::lock_guard<std::mutex> g(lock);
+@@ -128,20 +267,24 @@
+         lastSubmit=now;
+     }
+     void poll(IDXGISwapChain1* chain){
+-        if(!enabled||!chain)return;
++        if((!enabled&&!clock8)||!chain)return;
+         // Render thread owns throttle state. Do not force a flush, wait for VSync, or spin.
+         int64_t now=qpcNow();uint64_t gap=lastAttempt?elapsedUs(lastAttempt,now):0;
+         uint64_t spacing=failuresInRow>=3?1000000:5000;
+         if(lastAttempt&&gap<spacing)return;
++        if(clock8&&now<retryClock8)return;
+         lastAttempt=now;
+         DXGI_FRAME_STATISTICS fs={};UINT sid=0;
+         HRESULT hr=chain->GetFrameStatistics(&fs);
+-        HRESULT idhr=SUCCEEDED(hr)?chain->GetLastPresentCount(&sid):E_FAIL;
++        HRESULT idhr=enabled&&SUCCEEDED(hr)?chain->GetLastPresentCount(&sid):E_FAIL;
+         int64_t done=qpcNow();uint64_t cost=elapsedUs(now,done);
+         std::lock_guard<std::mutex> g(lock);
+         ++calls;querySum+=cost;if(cost>queryMax)queryMax=cost;
++        if(clock8&&cost>2000){clock8->invalidate();retryClock8=done+clock8->ticks(1000000.);}
+         lastHr=hr;lastIdHr=idhr;
+-        if(hr==DXGI_ERROR_FRAME_STATISTICS_DISJOINT){++disjoint;status=2;resetSequence();failuresInRow=0;return;}
++        if(hr==DXGI_ERROR_FRAME_STATISTICS_DISJOINT){
++            ++disjoint;status=2;resetSequence();if(clock8)++failuresInRow;else failuresInRow=0;return;
++        }
+         if(FAILED(hr)){++errors;status=3;resetSequence();++failuresInRow;return;}
+         if(fs.PresentCount==0||fs.PresentRefreshCount==0){++zero;status=4;resetSequence();++failuresInRow;return;}
+         failuresInRow=0;status=1;++valid;
+@@ -150,6 +293,10 @@
+         if(have&&(elapsedUs(lastValid,done)>1000000 || fs.PresentCount<lastId || fs.PresentRefreshCount<lastRefresh ||
+                   fs.PresentCount-lastId>240 || fs.PresentRefreshCount-lastRefresh>240)){
+             ++disjoint;resetSequence();
++        }
++        if(clock8){
++            if(hr!=S_OK||!fs.SyncRefreshCount||cost>2000)clock8->invalidate();
++            else clock8->observe(fs.SyncRefreshCount,fs.SyncQPCTime.QuadPart,done);
+         }
+         if(!have||fs.PresentCount!=lastId)observe77(fs,done);
+         lastValid=done;
+@@ -367,6 +514,7 @@
+         for(int i=0;i<3;i++)times4[i].read(v+27+3*i);
+         uint64_t a[3];presentation.refresh77.read(a);
+         v[36]=a[0];v[37]=presented.load();v[38]=pacing;v[39]=4;
++        if(adaptive8){v[24]=rate8;v[25]=observations8;v[26]=resets8;v[38]=6;}
+     }
+ 
+     uint32_t generation;
+@@ -423,6 +571,14 @@
+     ComPtr<ID3D11DeviceContext> context;
+     ComPtr<IDXGISwapChain1> chain;
+     PresentProbe presentation;
++    // Only the render thread writes adaptive estimates. The UI reads atomics.
++    bool adaptive8=false;
++    AdaptiveR8 planner8;
++    std::atomic<uint64_t> rate8{0}, observations8{0}, resets8{0};
++    std::unique_ptr<TraceR8> trace8;
++    int64_t drawKey8=0;
++    uint64_t planningEpoch8=0;
++    bool currentF8=false;
+     ComPtr<ISwapChainPanelNative> panel;
+     ComPtr<ID3D11RenderTargetView> target;
+     ComPtr<ID3D11VertexShader> vs;
+@@ -563,6 +719,7 @@
+     }
+     // Sample one draw in eight. Fixed query pool, no blocking or explicit GPU flush.
+     struct GpuTimingSlot {
++        int64_t key8=0,issued8=0;uint64_t epoch8=0;bool f8=false;
+         ComPtr<ID3D11Query> disjoint, mark[5]; bool pending=false,discard=false;
+     };
+     GpuTimingSlot gpuTimer[4]; bool gpuTimingEnabled=false; unsigned gpuTimingTick=0;
+@@ -579,7 +736,9 @@
+     }
+     GpuTimingSlot *beginGpuTiming(){
+         if(!gpuTimingEnabled || (++gpuTimingTick%8)!=0)return nullptr;
+-        for(auto &s:gpuTimer)if(!s.pending){s.discard=false;context->Begin(s.disjoint.Get());context->End(s.mark[0].Get());return &s;}
++        for(auto &s:gpuTimer)if(!s.pending){
++            s.key8=drawKey8;s.f8=currentF8&&computeUsed.load()==6;s.epoch8=planningEpoch8;s.issued8=adaptive8?qpcNow():0;
++            s.discard=false;context->Begin(s.disjoint.Get());context->End(s.mark[0].Get());return &s;}
+         return nullptr;
+     }
+     void markGpuTiming(GpuTimingSlot *s,unsigned i){if(s)context->End(s->mark[i].Get());}
+@@ -592,7 +751,7 @@
+             HRESULT hr=context->GetData(s.disjoint.Get(),&d,sizeof(d),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+             if(hr==S_FALSE)continue;
+             if(FAILED(hr)){++gpuTimingInvalid;gpuTimingEnabled=false;return;}
+-            if(d.Disjoint||!d.Frequency){s.pending=false;++gpuTimingInvalid;continue;}
++            if(d.Disjoint||!d.Frequency){if(adaptive8)planner8.price(0,0);s.pending=false;++gpuTimingInvalid;continue;}
+             UINT64 t[5]={};bool ready=true;
+             for(unsigned i=0;i<5;++i){
+                 hr=context->GetData(s.mark[i].Get(),&t[i],sizeof(t[i]),D3D11_ASYNC_GETDATA_DONOTFLUSH);
+@@ -604,6 +763,13 @@
+             if(s.discard||t[0]>t[1]||t[1]>t[2]||t[2]>t[3]||t[3]>t[4]){++gpuTimingInvalid;continue;}
+             auto us=[&](UINT64 a,UINT64 b){return (uint64_t)((b-a)*1000000.0/d.Frequency);};
+             uint64_t total=us(t[0],t[2])+us(t[3],t[4]);
++            if(trace8)if(auto *a=trace8->find(s.key8)){
++                a[21]=int64_t(total);a[22]=int64_t(us(t[0],t[1]));
++                a[23]=int64_t(us(t[1],t[2]));a[24]=int64_t(us(t[3],t[4]));
++            }
++            if(adaptive8&&s.f8&&s.epoch8==planningEpoch8&&s.issued8>planner8.priced&&
++               elapsedUs(s.issued8,qpcNow())<500000)
++                planner8.price(total,s.issued8);
+             if(pacing==4)budget4.gpuSample(double(total));gpuTimingTotal+=total;gpuTimingConvert+=us(t[0],t[1]);gpuTimingEasu+=us(t[1],t[2]);gpuTimingSharp+=us(t[3],t[4]);
+             if(total>gpuTimingMax.load())gpuTimingMax=total;
+             ++gpuHistogram[std::min<uint64_t>(total/100,500)];++gpuTimingN;
+@@ -618,11 +784,14 @@
+     std::atomic<int> state{0}, error{0}, stage{0};
+     explicit Backend(uint32_t g, UINT w, UINT h, bool c, int mode,int pace,int fx,int strength,int opt): generation(g), renderW(w), renderH(h), forceCopy(c), hevc(mode!=0), immediate(pace!=1), hdr(mode==2), pacing(pace), effect(fx), sharpness(strength/10.f), optMode(opt) {for(auto &x:counts4)x.store(0);for(auto &x:ageHistogram)x.store(0);for(auto &x:gpuHistogram)x.store(0);}
+     ~Backend(){ close(); }
+-    void close(){
++    void join8(){
+         stop=true; frameReady.notify_all();
+         if(observer4.joinable())observer4.join();
+         if(worker.joinable()) worker.join();
+         if(renderWorker.joinable()) renderWorker.join();
++    }
++    void close(){
++        join8();
+         readyFrames.clear();resetViews();
+         if(panel) panel->SetSwapChain(nullptr);
+         if(latencyHandle){CloseHandle(latencyHandle);latencyHandle=nullptr;}
+@@ -764,6 +933,16 @@
+         stage=6;
+         hr=panel->SetSwapChain(chain.Get()); if(FAILED(hr)) return hr;
+         state=1; stage=7;
++        adaptive8=adaptive8 && latencyHandle && actualLatency.load()==2 && gpuTimingEnabled &&
++                  computeAvailable && f6 && fr6 && !failed6 && frequency4()>0 &&
++                  (hdmi100==0||(hdmi100>=5900&&hdmi100<=6100));
++        if(adaptive8){planner8.hz=double(frequency4());presentation.clock8=&planner8;}
++        if(trace8){
++            trace8->head[5]=frequency4();trace8->head[6]=generation;
++            trace8->head[7]=adaptive8?6:pacing;trace8->head[8]=hdmi100;
++            trace8->head[9]=actualLatency.load();trace8->head[10]=qpcNow();
++            presentation.trace8=trace8.get();
++        }
+         if(pacing==5)observer4=std::thread([this]{monitor4();});
+         else if(pacing==4)observer4=std::thread([this]{monitor4();});
+         worker=std::thread([this]{run();}); renderWorker=std::thread([this]{renderLoop();}); return S_OK;
+@@ -774,7 +953,7 @@
+         ComPtr<IDXGISwapChain2> sc2; HRESULT hr=chain.As(&sc2); if(FAILED(hr))return hr;
+         float sx=w/(float)chainW, sy=h/(float)chainH, scale=sx<sy?sx:sy;
+         DXGI_MATRIX_3X2_F m={scale,0,0,scale,(w-chainW*scale)*0.5f,(h-chainH*scale)*0.5f};
+-        if(pacing>=4)reset4=true;return sc2->SetMatrixTransform(&m);
++        if(pacing>=4||adaptive8)reset4=true;return sc2->SetMatrixTransform(&m);
+     }
+     HRESULT srvs(ID3D11Texture2D *tex,UINT slice,bool ten,ComPtr<ID3D11ShaderResourceView>& y,ComPtr<ID3D11ShaderResourceView>& uv){
+         D3D11_SHADER_RESOURCE_VIEW_DESC d={}; d.ViewDimension=D3D11_SRV_DIMENSION_TEXTURE2DARRAY; d.Texture2DArray.MipLevels=1; d.Texture2DArray.ArraySize=1; d.Texture2DArray.FirstArraySlice=slice;
+@@ -948,6 +1127,17 @@
+             FramePtr queued(av_frame_alloc()); if(!queued){av_frame_unref(frame);++failures;error=AVERROR(ENOMEM);continue;}
+             if(frame->opaque_ref && frame->opaque_ref->size>=sizeof(Stamp) && av_buffer_make_writable(&frame->opaque_ref)>=0){
+                 Stamp st={};memcpy(&st,frame->opaque_ref->data,sizeof(st));st.decoded=qpcNow();
++                if(adaptive8&&frame->format==AV_PIX_FMT_D3D11&&frame->data[0]&&frame->width==1920&&frame->height==1080){
++                    D3D11_TEXTURE2D_DESC desc8={};
++                    reinterpret_cast<ID3D11Texture2D*>(frame->data[0])->GetDesc(&desc8);
++                    st.f8=desc8.Format==DXGI_FORMAT_NV12;
++                }
++                if(trace8&&st.key8>0){
++                    auto *a=trace8->rx[uint64_t(st.key8)%TraceR8::N].v;
++                    if(a[0]!=st.key8)st.key8=0;
++                    else if(a[11]){a[11]=-1;st.key8=0;}
++                    else a[11]=st.decoded;
++                }
+                 memcpy(frame->opaque_ref->data,&st,sizeof(st));
+             }
+             av_frame_move_ref(queued.get(),frame);
+@@ -959,7 +1149,10 @@
+                         if(action==Paced5::Reject)continue;
+                         readyFrames.pop_front();++staleDrops;
+                     }
+-                }else if(immediate){while(!readyFrames.empty()){readyFrames.pop_front();++decodedDrops;auto phase=phase4.load();skip4(phase==1?2:(phase==2?3:4));++staleDrops;}}
++                }else if(immediate){while(!readyFrames.empty()){
++                    auto phase=phase4.load();
++                    if(trace8)trace8->replace(readStamp8(readyFrames.front().get()).key8,readStamp8(queued.get()).key8,phase);
++                    readyFrames.pop_front();++decodedDrops;skip4(phase==1?2:(phase==2?3:4));++staleDrops;}}
+                 else if(readyFrames.size()>=frameCap){readyFrames.pop_front();++decodedDrops;skip4(6);}
+                 readyFrames.push_back(std::move(queued));readyCount=readyFrames.size();
+             }
+@@ -969,6 +1162,7 @@
+     void run(){
+         try {
+             std::vector<uint8_t> buf(fast77?0:4*1024*1024);
++            int64_t key8=0;
+             while(!stop){
+                 int flags=0;int64_t arrival=0;uint8_t *raw=nullptr;
+                 int n=fast77?chiaki_uwp_video_take(generation,&raw,&flags,&arrival)
+@@ -983,6 +1177,12 @@
+                 }
+                 if(stop)break;
+                 ++packets;auto t=std::chrono::steady_clock::now();
++                if(trace8){
++                    ++key8;trace8->head[11]=key8;
++                    auto &row=trace8->rx[uint64_t(key8)%TraceR8::N];row=TraceR8::In{};
++                    auto *a=row.v;a[0]=key8;chiaki_uwp_stamp8(a+1);
++                    a[7]=arrival;a[8]=dequeued;a[9]=flags;a[10]=epoch.load()+((flags&2)?1:0);
++                }
+                 if(flags&2){avcodec_flush_buffers(codec);clearReady();warmupRemaining=3;awaitingRecovery=false;}
+                 else if(awaitingRecovery)continue;
+                 av_packet_unref(packet);
+@@ -999,7 +1199,7 @@
+                 if(r<0){++failures;error=r;recover();continue;}
+                 if(flags&1)packet->flags|=AV_PKT_FLAG_KEY;
+                 packet->opaque_ref=av_buffer_alloc(sizeof(Stamp));
+-                if(packet->opaque_ref){Stamp st={arrival,0,dequeued};memcpy(packet->opaque_ref->data,&st,sizeof(st));}
++                if(packet->opaque_ref){Stamp st={arrival,0,dequeued,key8,false};memcpy(packet->opaque_ref->data,&st,sizeof(st));}
+                 r=avcodec_send_packet(codec,packet);
+                 if(r==AVERROR(EAGAIN)){receive();if(awaitingRecovery)continue;r=avcodec_send_packet(codec,packet);}
+                 if(r<0){++failures;error=r;recover();}else receive();
+@@ -1026,6 +1226,8 @@
+         int64_t deadline=0,lastAccepted=0;
+         auto remaining4=[&]()->int64_t{return deadline?(deadline-qpcNow())*1000000/freq4:0;};
+         bool presentSlot=false; unsigned consecutiveWaitTimeout=0; bool useWaitable=latencyHandle!=nullptr;
++        int64_t waitStart8=0,waitEnd8=0,waitBase8=0;
++        int64_t waitResult8=-1;
+         auto awaitSlot=[&]()->bool{
+             if(stop)return false;
+             if(!useWaitable||presentSlot)return true;
+@@ -1033,27 +1235,55 @@
+             phase4=1;
+             int64_t usLeft=remaining4();
+             DWORD limit=sync4?(deadline?DWORD((std::max)(int64_t(0),(std::min)(int64_t(16),(usLeft-300)/1000))):8u):40u;
++            if(trace8||adaptive8)waitStart8=qpcNow();
++            if(waitBase8)limit=AdaptiveR8::waitLimit(planner8.us(waitStart8-waitBase8));
+             DWORD wr=WaitForSingleObjectEx(latencyHandle,limit,FALSE);
++            const DWORD lastError8=wr==WAIT_FAILED?GetLastError():0;
++            if(trace8||adaptive8){waitEnd8=qpcNow();waitResult8=wr;}
++            if(adaptive8){
++                if(wr==WAIT_OBJECT_0)planner8.waited(planner8.us(waitEnd8-waitStart8));
++                else {planner8.defer(waitEnd8);++counts4[12];}
++            }
+             phase4=2;
+             times4[1].add(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-beginWait).count()));
+             if(sync4&&wr==WAIT_TIMEOUT){++counts4[12];return !stop;}
+             latencyWaitUs+=(uint64_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-beginWait).count();++latencyWaitCount;
+             if(stop)return false;
+             if(wr==WAIT_TIMEOUT){++latencyWaitTimeout;if(++consecutiveWaitTimeout>=3){useWaitable=false;waitableMode=2;}return false;}
+-            if(wr!=WAIT_OBJECT_0){++failures;error=HRESULT_FROM_WIN32(GetLastError());state=-1;stop=true;return false;}
++            if(wr!=WAIT_OBJECT_0){++failures;error=HRESULT_FROM_WIN32(lastError8?lastError8:ERROR_GEN_FAILURE);state=-1;stop=true;return false;}
+             presentSlot=true;consecutiveWaitTimeout=0;return true;
+         };
+         try {
+             while(!stop){
+                 phase4=0;
++                waitStart8=waitEnd8=waitBase8=0;waitResult8=-1;
+                 {std::lock_guard<std::recursive_mutex> guard(deviceLock);
++                    if(adaptive8){
++                        const uint64_t e=epoch.load();
++                        if(reset4.exchange(false)||e!=planningEpoch8){
++                            planner8.restart();planningEpoch8=e;
++                            for(auto &slot8:gpuTimer)slot8.f8=false;
++                        }
++                    }
+                     pollGpuTimers();
++                    if(adaptive8&&presentation.clock8&&(!useWaitable||!gpuTimingEnabled)){
++                        planner8.invalidate();presentation.clock8=nullptr;
++                    }
+                     presentation.poll(chain.Get());
++                    if(adaptive8){
++                        rate8=planner8.locked(qpcNow())?uint64_t(1.e9/planner8.period+.5):0;
++                        observations8=planner8.confidence;resets8=planner8.resets;
++                    }
+                     while(!flight.empty()){
++                        const int64_t probeStart8=trace8?qpcNow():0;
+                         HRESULT hr=context->GetData(flight.front().completion.Get(),nullptr,0,flight.size()>=flightCap?0:D3D11_ASYNC_GETDATA_DONOTFLUSH);
+-                        if(hr==S_FALSE)break;
++                        if(hr==S_FALSE){
++                            if(trace8)if(auto *a=trace8->find(flight.front().stamp.key8))a[7]=probeStart8;
++                            break;
++                        }
+                         if(FAILED(hr)){++queryErrors;error=hr;state=-1;stop=true;break;}
+                         const auto &done=flight.front();int64_t observed=qpcNow();
++                        if(trace8)if(auto *a=trace8->find(done.stamp.key8))a[8]=observed;
+                         if(done.accepted&&done.stamp.arrival>0&&done.submitted>=done.stamp.arrival&&observed>=done.submitted){
+                             uint64_t age=elapsedUs(done.stamp.arrival,observed);completionAgeUs+=age;completionAfterSubmitUs+=elapsedUs(done.submitted,observed);
+                             if(age>completionMaxUs.load())completionMaxUs=age;++completionN;
+@@ -1068,6 +1298,8 @@
+                     if(std::chrono::steady_clock::now()-lastProgress>std::chrono::seconds(2)){++queryErrors;error=E_FAIL;state=-1;stop=true;break;}
+                     std::this_thread::sleep_for(std::chrono::milliseconds(1));continue;
+                 }
++                AdaptiveR8::Plan plan8{};
++                FramePtr candidate8;uint64_t candidateEpoch8=0;int64_t plannedDecoded8=0;
+                 int64_t begin5=0,render5=0;
+                 if(paced){
+                     begin5=qpcNow();deadline=next5(begin5,freq4);
+@@ -1086,9 +1318,9 @@
+                         lock5.unlock();++counts4[12];align5(deadline,freq4);continue;
+                     }
+                     render5=qpcNow();
+-                }else
+-                // No busy polling of Present. Wait for an available DXGI slot before drawing.
+-                {std::unique_lock<std::mutex> guard(frameLock);
++                }else {
++                    // No busy polling of Present. Only the opt-in F path can move offscreen work.
++                    std::unique_lock<std::mutex> guard(frameLock);
+                     auto ready4=[&]{return stop||decodeEnded||!readyFrames.empty();};
+                     if(sync4){
+                         deadline=deadline4();
+@@ -1112,10 +1344,36 @@
+                     }else frameReady.wait_for(guard,std::chrono::milliseconds(8),ready4);
+                     if(stop)break;
+                     if(readyFrames.empty()){if(decodeEnded)break;continue;}
++                    if(adaptive8){
++                        const auto st=readStamp8(readyFrames.front().get());
++                        const int64_t now8=qpcNow();
++                        const bool validF=st.f8&&computeUsed.load()==6&&scaledRGB.uav&&gpuTimingEnabled;
++                        if(validF&&useWaitable&&epoch.load()==planningEpoch8){
++                            plan8=planner8.choose(now8,st.arrival,st.decoded,unsigned(flight.size()));
++                            plannedDecoded8=st.decoded;
++                            if(!presentSlot&&plan8.tryEarly){
++                                waitStart8=qpcNow();
++                                const DWORD result=WaitForSingleObjectEx(latencyHandle,0,FALSE);
++                                waitEnd8=qpcNow();waitResult8=result;
++                                if(result==WAIT_OBJECT_0){
++                                    presentSlot=true;consecutiveWaitTimeout=0;planner8.waited(0.);
++                                    times4[1].add(elapsedUs(waitStart8,waitEnd8));
++                                }else if(result==WAIT_TIMEOUT){
++                                    // Capture exactly the NV12 frame we inspected, never a replacement of another format.
++                                    waitBase8=waitStart8;
++                                    candidate8=std::move(readyFrames.front());readyFrames.pop_front();
++                                    readyCount=readyFrames.size();candidateEpoch8=epoch.load();++counts4[16];
++                                }else{
++                                    useWaitable=false;waitableMode=2;planner8.invalidate();
++                                }
++                            }
++                        }
++                        counts4[13]=uint64_t(plan8.budgetUs);
++                    }
+                 }
+                 // A successful nonblocking check consumes the slot exactly once.
+                 // Direct rendering and unavailable waitable chains use the ordinary path.
+-                bool early=false;
++                bool early=bool(candidate8);
+                 if(sync4&&useWaitable&&!presentSlot&&effect==1&&sharpness>0.f&&
+                    actualLatency.load()==2&&remaining4()>budget4.cost()+300){
+                     DWORD slot=WaitForSingleObjectEx(latencyHandle,0,FALSE);
+@@ -1133,7 +1391,8 @@
+                 if(!paced && !late && !awaitSlot())continue;
+                 phase4=2;
+                 FramePtr next; uint64_t frameEpoch=0;
+-                {std::unique_lock<std::mutex> guard(frameLock);
++                if(candidate8){next=std::move(candidate8);frameEpoch=candidateEpoch8;}
++                else {std::unique_lock<std::mutex> guard(frameLock);
+                     if(!paced&&!sync4)frameReady.wait_for(guard,std::chrono::milliseconds(4),[&]{return stop||decodeEnded||!readyFrames.empty();});
+                     if(stop)break;
+                     if(readyFrames.empty()){if(decodeEnded)break;continue;}
+@@ -1150,15 +1409,37 @@
+                 else{D3D11_QUERY_DESC qd={D3D11_QUERY_EVENT,0};hr=device->CreateQuery(&qd,query.GetAddressOf());if(SUCCEEDED(hr))++eventCreates;}
+                 if(FAILED(hr)){++queryErrors;error=hr;state=-1;stop=true;break;}
+                 int64_t drawStart=0,submitted=0;
++                Stamp stamp=readStamp8(next.get());
++                if(plannedDecoded8!=stamp.decoded)plan8={};
++                drawKey8=stamp.key8;currentF8=stamp.f8;
++                auto *row8=trace8?trace8->begin(drawKey8):nullptr;
++                if(row8){
++                    row8[1]=early;row8[2]=waitStart8;row8[3]=waitEnd8;row8[4]=waitResult8;
++                    row8[13]=plan8.tick;row8[14]=plan8.budgetUs;row8[15]=int64_t(flight.size());
++                    row8[25]=plan8.tryEarly?1:0;
++                }
+                 {int64_t lockStart=qpcNow();std::unique_lock<std::recursive_mutex> guard(deviceLock);
+                     lockMetric(drawLockN,drawLockSum,drawLockMax,lockStart);times4[2].add(elapsedUs(lockStart,qpcNow()));
+                     if(frameEpoch!=epoch.load()){recycleEvent(query);++decodedDrops;skip4(7);continue;}
+                     drawStart=qpcNow();
++                    if(row8){row8[5]=drawStart;row8[26]=int64_t(elapsedUs(lockStart,drawStart));}
+                     hr=draw(next.get(),late,[&]()->bool{
+                         // Only offscreen conversion/EASU are submitted before obtaining a slot.
+                         // Do not hold deviceLock across a DXGI wait; never touch the backbuffer early.
+                         int64_t t=qpcNow();context->Flush();guard.unlock();
+                         bool ok=awaitSlot();guard.lock();lateUs+=elapsedUs(t,qpcNow());++lateN;
++                        if(adaptive8){
++                            if(row8){row8[2]=waitStart8;row8[3]=waitEnd8;row8[4]=waitResult8;}
++                            const bool newer=readyCount.load()>0;
++                            if(!AdaptiveR8::keepEarly(ok&&presentSlot,frameEpoch==epoch.load(),stop.load(),newer)){
++                                if(newer)++newer77;
++                                planner8.defer(qpcNow());
++                                if(row8)row8[25]=newer?3:4;
++                                return false;
++                            }
++                            ++counts4[17];if(row8)row8[25]=2;
++                            return true;
++                        }
+                         // Keep an acquired slot for the replacement. The next pass cannot
+                         // skip again while this slot is held. Never drop an encoded reference.
+                         if(early&&ok&&!stop&&frameEpoch==epoch.load()&&readyCount.load()>0){
+@@ -1176,7 +1457,7 @@
+                     if(SUCCEEDED(hr)) {context->End(query.Get());submitted=qpcNow();}
+                 }
+                 if(FAILED(hr)){++failures;error=hr;state=-1;stop=true;break;}
+-                Stamp stamp={};if(next->opaque_ref && next->opaque_ref->size>=sizeof(Stamp))memcpy(&stamp,next->opaque_ref->data,sizeof(stamp));
++                if(row8)row8[6]=submitted;
+                 if(flight.empty())lastProgress=std::chrono::steady_clock::now();
+                 bool drewFinal=hr==S_OK;
+                 flight.push_back(Flight{std::move(next),std::move(query),stamp,submitted,false});flightCount=flight.size();
+@@ -1205,7 +1486,9 @@
+                 if(!stop && frameEpoch==epoch.load()){
+                     // One nonblocking Present per rendered frame; no retry loop or long device-lock hold.
+                     {int64_t lockStart=qpcNow();std::lock_guard<std::recursive_mutex> guard(deviceLock);lockMetric(presentLockN,presentLockSum,presentLockMax,lockStart);times4[2].add(elapsedUs(lockStart,qpcNow()));
+-                        if(presentation.enabled||sync4)pre77=qpcNow();
++                        if(adaptive8&&(stop||frameEpoch!=epoch.load())){skip4(7);continue;}
++                        if(row8)row8[27]=int64_t(elapsedUs(lockStart,qpcNow()));
++                        if(presentation.enabled||sync4||adaptive8)pre77=qpcNow();
+                         if(sync4){
+                             bool missed=deadline&&pre77>deadline;
+                             if(deadline)++counts4[19];
+@@ -1214,7 +1497,14 @@
+                             if(missed)counts4[20]=elapsedUs(deadline,pre77);
+                         }
+                         hr=paced?chain->Present(0,0):chain->Present(immediate?0:1,DXGI_PRESENT_DO_NOT_WAIT);
+-                        if(hr==S_OK&&presentation.enabled&&FAILED(chain->GetLastPresentCount(&id77)))id77=0;}
++                        const int64_t returned8=row8?qpcNow():0;
++                        if(hr==S_OK&&presentation.enabled&&FAILED(chain->GetLastPresentCount(&id77)))id77=0;
++                        if(row8){row8[9]=pre77;row8[10]=returned8;row8[11]=int64_t(hr);row8[12]=id77;}
++                        if(adaptive8){
++                            if(plan8.tick){++counts4[19];if(pre77>plan8.tick)++counts4[11];}
++                            if(hr!=S_OK){planner8.invalidate();planner8.defer(qpcNow());}
++                        }
++                    }
+                     if(hr==DXGI_ERROR_WAS_STILL_DRAWING){++presentBusy; presentSlot=false;}
+                     else if(hr==DXGI_STATUS_OCCLUDED){++occluded;presentSlot=false;}
+                     else if(FAILED(hr)){++failures;error=hr;state=-1;stop=true;}
+@@ -1223,7 +1513,7 @@
+                         if(!lastAccepted)first4=now;
+                         else times4[0].add(elapsedUs(lastAccepted,now));
+                         lastAccepted=now;
+-                        if(id77)presentation.remember77(id77,pre77,stamp.arrival);
++                        if(id77)presentation.remember77(id77,pre77,stamp.arrival,stamp.key8);
+                         if(stamp.arrival>0 && stamp.decoded>=stamp.arrival && now>=stamp.decoded){
+                             uint64_t age=elapsedUs(stamp.arrival,now);drawStartUs+=elapsedUs(stamp.decoded,drawStart);drawPresentUs+=elapsedUs(drawStart,now);totalUs+=age;decodeUs+=elapsedUs(stamp.arrival,stamp.decoded);readyUs+=elapsedUs(stamp.decoded,now);latestUs=age;
+                             if(stamp.dequeued>=stamp.arrival&&stamp.decoded>=stamp.dequeued&&drawStart>=stamp.decoded&&now>=drawStart){
+@@ -1261,15 +1551,29 @@
+ }
+ API int __cdecl chiaki_gpu_start(uint32_t gen,IUnknown *panel,UINT width,UINT height,int copyMode,int codecMode,int paceMode,int effect,int strength,int opt,int presentationDiagnostics,int reuseMode,int videoWakeMode){
+     if(effect<0||effect>3||strength<0||strength>10||opt<0||(!(opt<=15||(opt>=28&&opt<=31)||(opt>=44&&opt<=47)||opt==76||opt==140||opt==204||opt==268||opt==524||opt==1036)))return E_INVALIDARG;
+-    if(paceMode<0||paceMode>5)return E_INVALIDARG;
++    if(paceMode<0||paceMode>6)return E_INVALIDARG;
+     if(codecMode<0||codecMode>2)return E_INVALIDARG;
+     if(!((width==1920&&height==1080)||(width==2560&&height==1440)||(width==3840&&height==2160)))return E_INVALIDARG;
+-    try { gpu.reset(); gpu=std::make_unique<Backend>(gen,width,height,copyMode!=0,codecMode,paceMode,effect,strength,opt); gpu->presentation.enabled=presentationDiagnostics!=0;gpu->reuseObjects=reuseMode!=0;gpu->wakeVideo=(videoWakeMode&3)!=0;gpu->fast77=(videoWakeMode&2)!=0;gpu->plus77=(videoWakeMode&4)!=0;gpu->hdmi100=unsigned(videoWakeMode)>>8; HRESULT hr=gpu->init(panel); initStage=gpu->stage; initError=gpu->error; if(FAILED(hr))gpu.reset();return hr; }
++    try { gpu.reset(); gpu=std::make_unique<Backend>(gen,width,height,copyMode!=0,codecMode,paceMode==6?2:paceMode,effect,strength,opt);
++        gpu->adaptive8=AdaptiveR8::eligible(paceMode,codecMode==2,effect,strength,opt,width,height);
++        if((videoWakeMode&8)&&presentationDiagnostics&&(paceMode==2||paceMode==6))
++            gpu->trace8.reset(new(std::nothrow) TraceR8());
++        gpu->presentation.enabled=presentationDiagnostics!=0;gpu->reuseObjects=reuseMode!=0;gpu->wakeVideo=(videoWakeMode&3)!=0;gpu->fast77=(videoWakeMode&2)!=0;gpu->plus77=paceMode!=6&&(videoWakeMode&4)!=0;gpu->hdmi100=unsigned(videoWakeMode)>>8; HRESULT hr=gpu->init(panel); initStage=gpu->stage; initError=gpu->error; if(FAILED(hr))gpu.reset();return hr; }
+     catch(...){gpu.reset();return E_FAIL;}
+ }
+ API int __cdecl chiaki_gpu_r4(uint64_t *values,int count){
+     if(!gpu||!values||count!=40)return -1;
+     gpu->snapshot4(values);return 0;
++}
++API int __cdecl chiaki_gpu_stop8(uint8_t *dest,int cap){
++    int bytes=0;
++    if(gpu&&gpu->trace8&&dest&&cap>=int(sizeof(TraceR8))){
++        gpu->join8();auto *t=gpu->trace8.get();
++        t->head[12]=qpcNow();t->head[13]=gpu->presentation.calls;
++        t->head[14]=gpu->presentation.querySum;t->head[15]=gpu->presentation.queryMax;
++        if(t->head[11]){memcpy(dest,t,sizeof(TraceR8));bytes=int(sizeof(TraceR8));}
++    }
++    gpu.reset();return bytes;
+ }
+ API void __cdecl chiaki_gpu_stop(){gpu.reset();}
+ API int __cdecl chiaki_gpu_resize(float w,float h){return gpu?gpu->resize(w,h):E_FAIL;}
+@@ -1292,7 +1596,7 @@
+     out[17]=gpu->decodedDrops;out[18]=gpu->presentBusy;out[19]=gpu->counts4[11].load();out[20]=gpu->occluded;
+     out[21]=gpu->flightStalls;out[22]=gpu->readyCount;out[23]=gpu->flightCount;out[24]=gpu->resyncs;
+     out[25]=gpu->presentMicros;out[26]=gpu->queryErrors;out[27]=ffErrors;out[28]=ffWarnings;out[29]=gpu->forceCopy?1:0;out[30]=gpu->waitableMode;out[31]=gpu->latencyWaitUs;out[32]=gpu->latencyWaitCount;out[33]=gpu->latencyWaitTimeout;out[34]=gpu->immediate?1:0;out[35]=gpu->timingCount;out[36]=gpu->totalUs;out[37]=gpu->maxUs;out[38]=gpu->decodeUs;out[39]=gpu->readyUs;out[40]=gpu->latestUs;out[41]=gpu->staleDrops;uint64_t wanted=(out[35]*95+99)/100,seen=0;out[42]=0;if(wanted){for(unsigned i=0;i<=250;++i){seen+=gpu->ageHistogram[i];if(seen>=wanted){out[42]=i;break;}}}out[43]=gpu->surfaceFormat;out[44]=gpu->colorTrc;out[45]=gpu->colorSpace;out[46]=gpu->colorPrimaries;out[47]=gpu->hdrFrames;out[48]=gpu->postFrames;out[49]=gpu->gpuTimingN;out[50]=gpu->gpuTimingTotal;out[51]=gpu->gpuTimingConvert;out[52]=gpu->gpuTimingEasu;out[53]=gpu->gpuTimingSharp;out[54]=gpu->gpuTimingMax;out[55]=gpu->gpuTimingInvalid;out[56]=gpu->optMode;out[57]=gpu->halfEasu?1:0;out[58]=gpu->halfRcas?1:0;out[59]=gpu->packedUsed;out[60]=gpu->computeUsed;out[61]=gpu->lutUsed.load()|((gpu->lutUsed.load()&&gpu->fastRcasUsed)?2ULL:0ULL);
+-    out[64]=gpu->pacing;out[65]=gpu->actualLatency;out[66]=gpu->lateN;out[67]=gpu->lateUs;out[68]=gpu->lateDrops;
++    out[64]=gpu->adaptive8?6:gpu->pacing;out[65]=gpu->actualLatency;out[66]=gpu->lateN;out[67]=gpu->lateUs;out[68]=gpu->lateDrops;
+     out[69]=gpu->drawStartUs;out[70]=gpu->drawPresentUs;out[71]=gpu->completionN;out[72]=gpu->completionAgeUs;
+     out[73]=gpu->completionMaxUs;out[74]=gpu->completionAfterSubmitUs;out[75]=gpu->peakFlight;
+     if(count>=88){out[76]=gpu->reuseObjects?1:0;out[77]=gpu->eventCreates;out[78]=gpu->eventReuses;out[79]=gpu->viewHits;out[80]=gpu->viewMisses;out[81]=gpu->viewBypass;
+--- Lab-R7/upstream/lib/uwp_link_probe.c.bridge
++++ Lab-R8/upstream/lib/uwp_link_probe.c.bridge
+@@ -23,7 +23,16 @@
+ #define VIDEO_CAP 32
+ #define VIDEO_MAX (4*1024*1024)
+ #define HEADER_MAX (64*1024)
+-typedef struct { uint8_t *data; int size; int flags; ULONGLONG queued_at; int64_t arrival_qpc; } VideoPacket;
++typedef struct { uint8_t *data; int size; int flags; ULONGLONG queued_at; int64_t arrival_qpc;
++    int64_t diag8[6]; /* source sequence, first unit, complete callback, lost, recovered, queued */
++} VideoPacket;
++static int capture8;
++/* chiaki77_frame runs synchronously just before stream_video on the receiver thread. */
++static __declspec(thread) int64_t source8[3];
++static __declspec(thread) int64_t popped8[6];
++EXPORT void __cdecl chiaki_uwp_stamp8(int64_t *dst){
++    if(dst)memcpy(dst,popped8,sizeof(popped8)); /* called by the same decoder immediately after read/take */
++}
+ static VideoPacket video_q[VIDEO_CAP];
+ static unsigned video_head, video_count;
+ static bool video_hevc; /* written only before session start */
+@@ -58,7 +67,7 @@
+     if(probe_started || (ms!=2 && ms!=4 && ms!=16))return -1;
+     lab77_fast=!!fast; chiaki77_network=!!net; chiaki77_budget_us=ms*1000;
+     LARGE_INTEGER f;lab77_freq=QueryPerformanceFrequency(&f)?f.QuadPart:0;
+-    chiaki77_measure=measure&&lab77_freq>0;
++    chiaki77_measure=measure&&lab77_freq>0;capture8=chiaki77_measure&&(measure&2);
+     lab77_hits=lab77_heap=lab77_reuse=lab77_event=lab77_skip=0;
+     memset((void*)lab77_bins,0,sizeof(lab77_bins));
+     memset(lab77_starts,0,sizeof(lab77_starts));
+@@ -97,6 +106,11 @@
+ void chiaki77_frame(unsigned id){
+     unsigned k=id%64;
+     int64_t start=lab77_starts[k].qpc;
++    if(capture8){
++        LARGE_INTEGER done8;QueryPerformanceCounter(&done8);
++        source8[0]=id;source8[2]=done8.QuadPart;
++        source8[1]=(lab77_starts[k].id==id && start>0 && start<=source8[2] && source8[2]-start<lab77_freq)?start:0;
++    }
+     if(start<=0 || lab77_starts[k].id!=id || !lab77_freq)return;
+     lab77_starts[k].qpc=0;
+     LARGE_INTEGER t;QueryPerformanceCounter(&t);
+@@ -275,6 +289,12 @@
+     LARGE_INTEGER cbtime; QueryPerformanceCounter(&cbtime);
+ 
+     bool request=false;
++    int64_t meta8[3]={-1,0,0};
++    if(capture8){
++        if(source8[2]>0&&cbtime.QuadPart>=source8[2]&&cbtime.QuadPart-source8[2]<lab77_freq)
++            memcpy(meta8,source8,sizeof(meta8));
++        source8[2]=0;
++    }
+     AcquireSRWLockExclusive(&video_lock);
+     unsigned required=video_hevc?28:12;
+     if(f&32) ++video_arrived_idr;
+@@ -327,6 +347,10 @@
+                 if(lab77_fast)memset(copy+prefix+n,0,LAB77_PAD);
+                 unsigned slot=(video_head+video_count)%VIDEO_CAP;
+                 video_q[slot].data=copy; video_q[slot].size=(int)(n+prefix);
++                if(capture8){
++                    int64_t *m=video_q[slot].diag8;
++                    memcpy(m,meta8,sizeof(meta8));m[3]=lost;m[4]=recovered;m[5]=video_count+1;
++                }
+                 video_q[slot].flags=((f&2)?1:0)|(video_discontinuity?2:0);
+                 LARGE_INTEGER arrival; QueryPerformanceCounter(&arrival); video_q[slot].arrival_qpc=arrival.QuadPart; video_q[slot].queued_at=GetTickCount64(); video_discontinuity=false; ++video_count;
+                 if(video_count>video_highwater)video_highwater=video_count;
+@@ -373,6 +397,7 @@
+         VideoPacket *p=&video_q[video_head];
+         if(p->size>cap) rc=-2;
+         else {
++            if(capture8)memcpy(popped8,p->diag8,sizeof(popped8));
+             rc=p->size; *flags=p->flags; *arrival=p->arrival_qpc; memcpy(out,p->data,rc);
+             uint64_t age=(GetTickCount64()-p->queued_at)*1000; video_wait_us+=age; if(age>video_wait_max_us)video_wait_max_us=age;
+             chiaki_uwp_lab_release(p->data); memset(p,0,sizeof(*p));
+@@ -394,6 +419,7 @@
+     if(gen!=video_generation)rc=-1;
+     else if(video_count){
+         VideoPacket *p=&video_q[video_head];
++        if(capture8)memcpy(popped8,p->diag8,sizeof(popped8));
+         *out=p->data;rc=p->size;*flags=p->flags;*arrival=p->arrival_qpc;
+         uint64_t age=(GetTickCount64()-p->queued_at)*1000;
+         video_wait_us+=age;if(age>video_wait_max_us)video_wait_max_us=age;
