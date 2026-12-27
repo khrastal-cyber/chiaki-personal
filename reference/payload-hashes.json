@@ -13,14 +13,14 @@
   },
   {
     "file": "stream.py",
-    "before_sha256": "a2922c22c9c111acb980b8b07f0cd85cca7e03525fe56870fea810ace11b9409",
-    "after_sha256": "a2922c22c9c111acb980b8b07f0cd85cca7e03525fe56870fea810ace11b9409",
+    "before_sha256": "b5d307b6401a0456ada40d84a2d2c539e9db3f40aa36598b25248c89f23cabbe",
+    "after_sha256": "b5d307b6401a0456ada40d84a2d2c539e9db3f40aa36598b25248c89f23cabbe",
     "version_only": false
   },
   {
     "file": "gpu.py",
-    "before_sha256": "87867995521c3aacc7d70defe5e7668b38e13fc45aa3061ce943fbdd8f4ed3b3",
-    "after_sha256": "87867995521c3aacc7d70defe5e7668b38e13fc45aa3061ce943fbdd8f4ed3b3",
+    "before_sha256": "2f3dca7565c683525372321de922b5f69f85ba00a573541fde5b1d587490c901",
+    "after_sha256": "adee19421bf0978de8f4096cab99b9b7f7dc27951f5412333e3b56f67a11ca51",
     "version_only": false
   },
   {
@@ -37,9 +37,9 @@
   },
   {
     "file": "stream-interface.py",
-    "before_sha256": "b87bcda413ae40d5a9f203d482cf2ef2e57daf0d869a3844dea9abf158d38934",
-    "after_sha256": "4621475b88c1d047b3b435fd4cce977d412527d54b13b5053a8f5f518bd062bb",
-    "version_only": true
+    "before_sha256": "acc57eccd6f9162091a7e5d1826ca2861552e3e8b8d1c5d9d8b8093eee19a01c",
+    "after_sha256": "a6238138c67b9775dd002e9ed66eb94e731d6c2bbe60518fafd8afe92fbdd690",
+    "version_only": false
   },
   {
     "file": "stage-dlls.py",
@@ -49,8 +49,8 @@
   },
   {
     "file": "verify-package.py",
-    "before_sha256": "769a74b64ccd999fae5d7846cbe08459ad4eb088919c9831e8d74db8b3ef7835",
-    "after_sha256": "b7c962f7f710f6a2dce7d65639bfeb1a30081a9219732a84ff0bbe1ae8800b45",
+    "before_sha256": "0cb7050e69ece5450588f9a098c4d36dfc807ce8560c706cd9a2003c5d384a74",
+    "after_sha256": "7eaa19b551ff8d3f9900f57987bc59b9207e4c5cc44920581b86a5f5ffb52911",
     "version_only": true
   }
 ]
