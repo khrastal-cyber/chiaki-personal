@@ -4,3 +4,5 @@
 *.yml.txt text eol=lf
 *.png binary
 *.zip binary
+source/v20/* text eol=lf
+*.sh text eol=lf
