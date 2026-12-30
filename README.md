@@ -1,44 +1,10 @@
-# Chiaki Video Lab 0077 — Xbox UWP
-
-An unofficial Xbox UWP port of Chiaki-ng for PlayStation Remote Play. Not affiliated with or endorsed by Sony or Microsoft.
-
-## Version
-
-Version 0.0.77.0 uses a separate x64 package identity ChiakiXbox.VideoLab77, publisher CN=ChiakiXboxDev. Install alongside Personal and 0046. Registration and settings have separate storage. Pair the console again and set your own preferences. Never put personal data or webhook URLs in this repository.
-
-Based on audio/0076-refined-smooth-splice at 2ce857a1cdb7543438a69d5047c4857ea14c1416. Audio, input, shaders, artwork, registration and protocol negotiation are retained. All new experiments start off. Changes take effect on reconnect.
-
-| Advanced option | Behavior |
-| --- | --- |
-| Video Fast Path | Event-driven compressed packet ownership transfer to FFmpeg. Six bounded video slots with heap fallback. Original resync and three warmup frames retained. |
-| Immediate L2+ | Select Immediate L2 and FSR or active CAS. A busy latency slot can overlap with offscreen processing. An available newer decoded frame can replace the old one before final output. Other paths retain their existing pacing. |
-| Network Fast Path | On PS5 stream v12, use one persistent receive event and reuse a completed packet and queue entry. A setup failure falls back to ordinary waits. Audio and video share the socket. |
-| Video Reorder Budget | Start with 16 ms. Compare 4 or 2 ms only on a clean LAN. A shorter timeout can increase loss, FEC work and recovery. |
-
-Enable DXGI presentation diagnostics and visit the last detailed HUD page. Times are local P95/P99 upper bounds in 0.25 ms bins. The last bin is saturated. First-unit timing starts after packet parsing. FEC and gap times overlap assembly. Client timing starts at compressed frame enqueue. Only matching refresh counters with plausible QPC timestamps are used. First observation includes polling delay. No result measures controller-to-photon latency. HDMI 120 Hz is queried only. Test on Xbox before publishing.
-
-For A/B use the same resolution, quality, L2, scene, original Extreme and network. Compare baseline, each experiment alone, then the combination. Watch frame age, pacing, lost frames, resync, audio underruns and new skips. Keep the old installation for comparison.
-
-## Build
-
-Use the manual workflow **Chiaki Video Lab v0.0.77 Latency Lab** on video/0077-latency-lab only. It builds on Windows 2022 and creates a draft prerelease for owner review. The Actions sidebar may still show the default branch workflow name. Check the run title, branch and commit before installation. No secrets are needed. The private repository is not accessed.
-
-The workflow includes the exact source-generation payloads. The decoded versions in source/ are provided for inspection. The workflow remains the canonical build entry. The pinned upstream and submodules are downloaded by the workflow, then patched and compiled with the existing commands. The 0046 frozen workflow is provided as a non-executable reference and its checksum verified at build time.
-
-## Before release
-
-Review third-party licenses and any remaining artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate side-by-side installation on Xbox and compare latency with 0076. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
-
-This project is intended to be distributed under AGPL-3.0-only for the port's covered code; independent third-party components retain their respective terms.
-
-## 0.0.74.0 Extreme R2
-
-Adds LAN v5 Extreme R2 as an optional audio mode. Existing audio modes and video processing are retained. Xbox hardware validation is pending.
-
-## 0.0.75.0 Extreme Refined
-
-Selectable modes: Adaptive PCM Classic, LAN v5 Direct Extreme, LAN v5 Direct Balanced, LAN v5 Extreme Refined. The three existing modes retain their original runtime policies. Refined uses Extreme's 10 ms startup, two 5 ms voice blocks, and identical trim and drift policy; only its PCM shortage concealment changes (maximum 5 ms taper, no extra PCM queue). Shortage counters still report missing real PCM. Retired audio modes are hidden in settings; their implementation remains dormant for compatibility. Existing saved options migrate to the corresponding retained mode; Refined is opt-in. Xbox hardware validation is pending. The workflow verifies every embedded payload against source/ before compiling.
-
-## 0.0.76.0 Refined Smooth Splice
-
-Cumulative update of 0075: the four selectable audio modes remain unchanged. Refined alone now uses a bounded stereo waveform-matching search and 16-frame smooth crossfade within the existing 240-frame block when real PCM is trimmed and the previous output is continuous. Exactly the same PCM frame count is trimmed and submitted, with no extra queue or waiting. Startup, shortage recovery, overflow, drift, trim thresholds/cooldown, original Extreme, Balanced, Classic, video and input behavior remain unchanged. If no compatible stereo seam exists the original linear fade is used, not an additional wait or different trim amount. Xbox hardware validation is pending.
+# Chiaki Edge 1.0 E4 · Xbox Series S · 30 → 60
+基于 Lab R22 的独立实验包，首次安装需配对。默认关闭帧生成。
+在解压目录执行 bash build-personal.sh --build，由你确认后在 video/edge-1.0-e4-startup 分支构建。不要使用已废弃的 E2。
+## 首测
+XSS 输出 60 Hz，Settings → Video 选择 HEVC SDR 或 H.264，先用 1920×1080 和 Frame Gen (SDR) → Fast。重连后请求 1080p30 / 100 Mbps，普通帧率和码率保留，关闭后恢复。支持 59.94 Hz。HDR 模式请先关闭帧生成。已知输出刷新率不在 59–61 Hz 时拒绝开启。无法读取 HDMI 刷新率时请自行检查。
+在同一场景对比 Off + 30 FPS、Fast、Balanced，再测 4K。简洁 HUD 的 Real 与 FG 是每秒成功提交的真实帧和中间帧数，GPU 时间为插帧管线移动平均值，不含 FSR、呈现等待、解码或输入延迟。没有计时支持时为 0。详细 HUD 网络页含跳过数，第一帧无历史也会跳过。E4 先提交 12 张真实帧，再启用插帧。初始化错误回退 30fps。启动时临时保存 Off，统计到 30 张生成帧后恢复偏好。重启后 About 查看上次记录，LocalState/edge-e4.log 为完整启动记录。
+## 实现及限制
+从 Framelace d9c8a721ce75fc6496dc683d9b416a79f5be10ab 的 gui/src/frameinterpolator.cpp 移植通用计算着色器路径。源码在 source/gpu.py 的 fgShaders 和 Backend 中，Windows SDK fxc 构建 12 个 Shader Model 5 变体。五层原始亮度图、双向 4×4 块运动估计、上一帧预测、矢量中值、亚像素修正、静态 HUD 与重影保护，生成独立 Y/UV 平面，复用现有色彩转换和超分。
+针对 UWP 改用 DXGI 可等待交换链和 Present(1) 分两次提交，帧生成开启时覆盖常规呈现模式，不复刻 Qt 定时线程。积压、过期、重连会跳过生成。连续两个 10 秒窗口同时满足插帧 GPU 平均耗时超过 13.33 ms、估算丢失槽位超过 5% 时降一档，初始及降档后跳过一个窗口。估算按提交间隔，不能代表实际屏幕刷新。Fast 为最低档，降档不改保存的偏好。
+仅支持 1080p SDR 输入、2×。插值依赖后一张真实帧，可能增加延迟。压缩噪点、转场与遮挡处可能出现伪影。需在 Windows SDK 和 Xbox 实测。
