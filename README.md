@@ -1,44 +1,16 @@
-# Chiaki Video Lab 0077 — Xbox UWP
+# Chiaki Edge 1.0 E14 · Xbox Series X / S
+在解压目录运行 bash build-personal.sh --build。分支 video/edge-1.0-e14-early。
+选择 Fast 4K Early。对照档 Fast 4K。旧 Balanced 和 High 设置回到 Off。
+保持 4K60、HEVC SDR、100 Mbps、Immediate L2、F / SDR RGB FP32 2x、FSR 1.0、锐化 1.0。
+启动仍先插一张再恢复 30 张真实帧。稳定后提前执行离屏光流、插帧超分以及后续真实帧 EASU。写入交换链前等待时隙。
+E14 仅对 Fast 4K Early 启用新的最细层搜索和亮度合成着色器。复用已比较的块差和已采样的亮度值，保持五层双向光流、候选顺序、亚像素修正和画质参数。保留 E13 的帧龄限制与队列保护。其他档位沿用原着色器。
+建议先运行 10 秒，然后一边前进一边左右快速转镜头 15 秒。停下来后请立即看 Compact HUD 的 Low 行。
 
-An unofficial Xbox UWP port of Chiaki-ng for PlayStation Remote Play. Not affiliated with or endorsed by Sony or Microsoft.
+- 顶行显示当前真实帧与插帧的提交速率。B 和 A 分别为插帧前、插帧绘制命令发出后至复制前被跳过的累计次数。
+- Decode stage 与 Post 是累计均值。Post 统计色彩转换和后处理，未计入光流及等待显示的时间。
+- Low 从近 10 秒内已结束的采样窗口选出 Real 与 FG 合计最低的一组，排除预热和超过 2 秒的采样间隔。Low 后的秒数是这组的时长。In、R、F 分别是这段时间的每秒解码、真实帧提交、插帧提交数。所有计数均反映客户端状态，无法确认实际扫描输出。
+- Q、T、S、D、P 为同一采样窗口内的次数。Q 表示因后续真实帧已排队而放弃插帧。T 表示没有新帧排队但已超过约 25 ms 的帧龄上限。两者同时发生只记 Q。S 是所有插帧跳过次数，包含 Q 和 T。D 是已解码帧被丢弃的次数。P 是 Present 返回仍在绘制的次数，可与 S 重合。请勿相加。
+- 例子中若 R 低于 In 且 D 上升，先查真实帧在客户端的丢弃情况。若 S 与 Q 一起上升，先查新帧到达节奏和等待时间。单次低值不能确定瓶颈。
 
-## Version
-
-Version 0.0.77.0 uses a separate x64 package identity ChiakiXbox.VideoLab77, publisher CN=ChiakiXboxDev. Install alongside Personal and 0046. Registration and settings have separate storage. Pair the console again and set your own preferences. Never put personal data or webhook URLs in this repository.
-
-Based on audio/0076-refined-smooth-splice at 2ce857a1cdb7543438a69d5047c4857ea14c1416. Audio, input, shaders, artwork, registration and protocol negotiation are retained. All new experiments start off. Changes take effect on reconnect.
-
-| Advanced option | Behavior |
-| --- | --- |
-| Video Fast Path | Event-driven compressed packet ownership transfer to FFmpeg. Six bounded video slots with heap fallback. Original resync and three warmup frames retained. |
-| Immediate L2+ | Select Immediate L2 and FSR or active CAS. A busy latency slot can overlap with offscreen processing. An available newer decoded frame can replace the old one before final output. Other paths retain their existing pacing. |
-| Network Fast Path | On PS5 stream v12, use one persistent receive event and reuse a completed packet and queue entry. A setup failure falls back to ordinary waits. Audio and video share the socket. |
-| Video Reorder Budget | Start with 16 ms. Compare 4 or 2 ms only on a clean LAN. A shorter timeout can increase loss, FEC work and recovery. |
-
-Enable DXGI presentation diagnostics and visit the last detailed HUD page. Times are local P95/P99 upper bounds in 0.25 ms bins. The last bin is saturated. First-unit timing starts after packet parsing. FEC and gap times overlap assembly. Client timing starts at compressed frame enqueue. Only matching refresh counters with plausible QPC timestamps are used. First observation includes polling delay. No result measures controller-to-photon latency. HDMI 120 Hz is queried only. Test on Xbox before publishing.
-
-For A/B use the same resolution, quality, L2, scene, original Extreme and network. Compare baseline, each experiment alone, then the combination. Watch frame age, pacing, lost frames, resync, audio underruns and new skips. Keep the old installation for comparison.
-
-## Build
-
-Use the manual workflow **Chiaki Video Lab v0.0.77 Latency Lab** on video/0077-latency-lab only. It builds on Windows 2022 and creates a draft prerelease for owner review. The Actions sidebar may still show the default branch workflow name. Check the run title, branch and commit before installation. No secrets are needed. The private repository is not accessed.
-
-The workflow includes the exact source-generation payloads. The decoded versions in source/ are provided for inspection. The workflow remains the canonical build entry. The pinned upstream and submodules are downloaded by the workflow, then patched and compiled with the existing commands. The 0046 frozen workflow is provided as a non-executable reference and its checksum verified at build time.
-
-## Before release
-
-Review third-party licenses and any remaining artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate side-by-side installation on Xbox and compare latency with 0076. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
-
-This project is intended to be distributed under AGPL-3.0-only for the port's covered code; independent third-party components retain their respective terms.
-
-## 0.0.74.0 Extreme R2
-
-Adds LAN v5 Extreme R2 as an optional audio mode. Existing audio modes and video processing are retained. Xbox hardware validation is pending.
-
-## 0.0.75.0 Extreme Refined
-
-Selectable modes: Adaptive PCM Classic, LAN v5 Direct Extreme, LAN v5 Direct Balanced, LAN v5 Extreme Refined. The three existing modes retain their original runtime policies. Refined uses Extreme's 10 ms startup, two 5 ms voice blocks, and identical trim and drift policy; only its PCM shortage concealment changes (maximum 5 ms taper, no extra PCM queue). Shortage counters still report missing real PCM. Retired audio modes are hidden in settings; their implementation remains dormant for compatibility. Existing saved options migrate to the corresponding retained mode; Refined is opt-in. Xbox hardware validation is pending. The workflow verifies every embedded payload against source/ before compiling.
-
-## 0.0.76.0 Refined Smooth Splice
-
-Cumulative update of 0075: the four selectable audio modes remain unchanged. Refined alone now uses a bounded stereo waveform-matching search and 16-frame smooth crossfade within the existing 240-frame block when real PCM is trimmed and the previous output is continuous. Exactly the same PCM frame count is trimmed and submitted, with no extra queue or waiting. Startup, shortage recovery, overflow, drift, trim thresholds/cooldown, original Extreme, Balanced, Classic, video and input behavior remain unchanged. If no compatible stereo seam exists the original linear fade is used, not an additional wait or different trim amount. Xbox hardware validation is pending.
+保留五层双向光流、亚像素修正、中值平滑和全分辨率合成。最细层缩小搜索范围，运动估计用四个双线性样点，合成比较两组矢量。矢量不一致且匹配误差大时倾向当前原图，局部可能出现顿挫。18 个着色器变体由 Windows FXC 构建。未实测锁帧及动态画质。
+基于 Framelace d9c8a721ce75fc6496dc683d9b416a79f5be10ab，修改见 source/gpu.py。E14 仅供个人测试。
