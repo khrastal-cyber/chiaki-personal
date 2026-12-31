@@ -30,8 +30,6 @@ def prepare():
     props.find('{*}PublisherDisplayName').text=company
     props.find('{*}DisplayName').text=title
     m.find('.//{*}VisualElements').attrib.update(DisplayName=title,Description='Remote play client for personal consoles')
-    m.remove(m.find('{*}PhoneIdentity'))
-    m.set('IgnorableNamespaces','uap rescap')
     tree.write(p,encoding='utf-8',xml_declaration=True)
     p=root/'Smoke.csproj'
     ns='{http://schemas.microsoft.com/developer/msbuild/2003}'
