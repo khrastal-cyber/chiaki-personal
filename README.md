@@ -1,44 +1,28 @@
-# Chiaki Video Lab 0077 — Xbox UWP
+# Chiaki Edge 1.0 E16 · Xbox Series X / S
 
-An unofficial Xbox UWP port of Chiaki-ng for PlayStation Remote Play. Not affiliated with or endorsed by Sony or Microsoft.
+在解压后的目录运行 bash build-personal.sh --build。分支 video/edge-1.0-e16-thin。沿用 Chiaki Edge 包标识，版本 1.0.0.16。
 
-## Version
+## 在 XSX 上对照
 
-Version 0.0.77.0 uses a separate x64 package identity ChiakiXbox.VideoLab77, publisher CN=ChiakiXboxDev. Install alongside Personal and 0046. Registration and settings have separate storage. Pair the console again and set your own preferences. Never put personal data or webhook URLs in this repository.
+升级会保留旧档。进入 Frame Gen (SDR)，手动选 Fast 4K Edge+，确认 Compact HUD 顶行显示 4K Edge+。原 Fast 4K Edge 仍用 E15 的合成算法。两个档位都请求 30 FPS SDR 串流，目标为 60 Hz 输出。
 
-Based on audio/0076-refined-smooth-splice at 2ce857a1cdb7543438a69d5047c4857ea14c1416. Audio, input, shaders, artwork, registration and protocol negotiation are retained. All new experiments start off. Changes take effect on reconnect.
+沿用上一轮 4K60、HEVC SDR、Immediate L2、F / SDR RGB FP32 2x、FSR 1.0、锐化 1.0 和相同码率。串流预热约 10 秒，在同一棵细树干、背景明亮的地方停住几秒，然后以相同速度左右转镜头约 15 秒。观察细树干是否忽明忽暗、断线、重影，顺便留意楼角和网眼衣服。断开串流后可在原 Edge 与 Edge+ 之间切换。若两个档位静止时都闪，可单独用 Off 和 30 FPS 对照。
 
-| Advanced option | Behavior |
-| --- | --- |
-| Video Fast Path | Event-driven compressed packet ownership transfer to FFmpeg. Six bounded video slots with heap fallback. Original resync and three warmup frames retained. |
-| Immediate L2+ | Select Immediate L2 and FSR or active CAS. A busy latency slot can overlap with offscreen processing. An available newer decoded frame can replace the old one before final output. Other paths retain their existing pacing. |
-| Network Fast Path | On PS5 stream v12, use one persistent receive event and reuse a completed packet and queue entry. A setup failure falls back to ordinary waits. Audio and video share the socket. |
-| Video Reorder Budget | Start with 16 ms. Compare 4 or 2 ms only on a clean LAN. A shorter timeout can increase loss, FEC work and recovery. |
+## 改动范围
 
-Enable DXGI presentation diagnostics and visit the last detailed HUD page. Times are local P95/P99 upper bounds in 0.25 ms bins. The last bin is saturated. First-unit timing starts after packet parsing. FEC and gap times overlap assembly. Client timing starts at compressed frame enqueue. Only matching refresh counters with plausible QPC timestamps are used. First observation includes polling delay. No result measures controller-to-photon latency. HDMI 120 Hz is queried only. Test on Xbox before publishing.
+- Edge+ 只在插帧合成时增加左侧轮廓检查。横向运动可靠、两帧边缘方向一致时，减少把未移动的当前帧像素混回细线的比例。遮挡、运动分歧大时仍保留原有保护。亮度通道复用同一位置的源数据。新增的条件采样可能增加 GPU 耗时，需实机验证。
+- 保留 E15 的光流、真实帧处理、超分、锐化、等待策略和提交顺序。没有新增历史帧、绘制轮次或同步等待。网络、解码与控制器路径不变。
+- HUD 将同一组计数放在直方图统计之前连续读取。沿用原轮询频率，跨线程读取仍可能有微小时间差。
 
-For A/B use the same resolution, quality, L2, scene, original Extreme and network. Compare baseline, each experiment alone, then the combination. Watch frame age, pacing, lost frames, resync, audio underruns and new skips. Keep the old installation for comparison.
+## Compact HUD
 
-## Build
+- 顶行显示真实帧和插帧的提交速率。B、A 是插帧前、插帧绘制命令发出后至复制前被跳过的累计次数。
+- Decode stage 和 Post 是累计均值，Post 包括色彩转换和后处理，不计光流和等待时隙。
+- Local 为最近一次速率采样窗口内，已成功提交且带有效时间戳的真实帧从客户端视频入队到 Present 返回的平均毫秒数。它与 Decode 和 Post 的计时范围和样本不同，不能直接相加。它不含网络到达前的耗时或后续屏幕显示延迟，不能代表按键到画面变化的总延迟。
+- Low 从近 10 秒内已结束的采样窗口选出 Real 与 FG 合计最低的一组，排除预热和超过 2 秒的采样间隔。Low 后的秒数是这组的时长。In、R、F 分别是这段时间的每秒解码、真实帧提交、插帧提交数。所有计数均反映客户端状态，无法确认实际扫描输出。
+- Q、T、S、D、P 为同一采样窗口内的次数。Q 表示因后续真实帧已排队而放弃插帧。T 表示没有新帧排队但已超过约 25 ms 的帧龄上限。两者同时发生只记 Q。S 是所有插帧跳过次数，包含 Q 和 T。D 是已解码帧被丢弃的次数。P 是 Present 返回仍在绘制的次数，可与 S 重合。请勿相加。
+- 最后一行对应同一个 Low 窗口。Low counts 的 R、F 是实际提交张数。Local 是该窗口的平均本地耗时。Ready 是其中从解码完成到该真实帧开始绘制的时间，可能包含生成帧处理和等待显示时隙。Ready 已包含在 Local 中。无有效时间戳的样本显示 n/a。
+- 若 R 低于 In 且 D 上升，先查真实帧在客户端的丢弃情况。若 S 与 Q 一起上升，先查新帧到达节奏和等待时间。单次低值不能确定瓶颈。
 
-Use the manual workflow **Chiaki Video Lab v0.0.77 Latency Lab** on video/0077-latency-lab only. It builds on Windows 2022 and creates a draft prerelease for owner review. The Actions sidebar may still show the default branch workflow name. Check the run title, branch and commit before installation. No secrets are needed. The private repository is not accessed.
-
-The workflow includes the exact source-generation payloads. The decoded versions in source/ are provided for inspection. The workflow remains the canonical build entry. The pinned upstream and submodules are downloaded by the workflow, then patched and compiled with the existing commands. The 0046 frozen workflow is provided as a non-executable reference and its checksum verified at build time.
-
-## Before release
-
-Review third-party licenses and any remaining artwork permissions, collect corresponding exact-version dependency sources/notice files, inspect the draft package, and validate side-by-side installation on Xbox and compare latency with 0076. See THIRD-PARTY-NOTICES.md. Do not publish the draft until these checks pass.
-
-This project is intended to be distributed under AGPL-3.0-only for the port's covered code; independent third-party components retain their respective terms.
-
-## 0.0.74.0 Extreme R2
-
-Adds LAN v5 Extreme R2 as an optional audio mode. Existing audio modes and video processing are retained. Xbox hardware validation is pending.
-
-## 0.0.75.0 Extreme Refined
-
-Selectable modes: Adaptive PCM Classic, LAN v5 Direct Extreme, LAN v5 Direct Balanced, LAN v5 Extreme Refined. The three existing modes retain their original runtime policies. Refined uses Extreme's 10 ms startup, two 5 ms voice blocks, and identical trim and drift policy; only its PCM shortage concealment changes (maximum 5 ms taper, no extra PCM queue). Shortage counters still report missing real PCM. Retired audio modes are hidden in settings; their implementation remains dormant for compatibility. Existing saved options migrate to the corresponding retained mode; Refined is opt-in. Xbox hardware validation is pending. The workflow verifies every embedded payload against source/ before compiling.
-
-## 0.0.76.0 Refined Smooth Splice
-
-Cumulative update of 0075: the four selectable audio modes remain unchanged. Refined alone now uses a bounded stereo waveform-matching search and 16-frame smooth crossfade within the existing 240-frame block when real PCM is trimmed and the previous output is continuous. Exactly the same PCM frame count is trimmed and submitted, with no extra queue or waiting. Startup, shortage recovery, overflow, drift, trim thresholds/cooldown, original Extreme, Balanced, Classic, video and input behavior remain unchanged. If no compatible stereo seam exists the original linear fade is used, not an additional wait or different trim amount. Xbox hardware validation is pending.
+Windows 构建使用 FXC 编译 22 个插帧相关着色器变体。细线处理为实验功能，源画面、压缩和锐化也可能影响闪烁。
+基于 Framelace d9c8a721ce75fc6496dc683d9b416a79f5be10ab，修改见 source/gpu.py。E16 仅供个人测试。
